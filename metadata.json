@@ -1,0 +1,8 @@
+{
+  "name": "Remix Aviation ATIS \u0026 GRF Studio",
+  "description": "ICAO radiotelephony D-ATIS builder, runway condition reporter, and offline Web Speech text-to-speech broadcast console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
