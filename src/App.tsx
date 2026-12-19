@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Clock } from 'lucide-react';
 import {
+  AlertTriangle,
+  ArrowRight,
+  Clock,
+  CloudDownload,
+  Loader2,
+  RefreshCw,
+  SkipForward,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import {
+  APPROACH_OPTIONS,
   CONTAM_OPTIONS,
   COV_OPTIONS,
   DEFAULT_AIRPORTS,
@@ -9,50 +20,56 @@ import {
   PRESET_VOHS,
   RCR_CODES,
   RCR_SELECT_ORDER,
-  STUDIO_VOICES,
+  SCENARIO_PRESETS,
+  TREND_OPTIONS,
   WX_QUICK_TOKENS,
 } from './data/aviationData';
 import type {
   Airport,
   AppView,
+  ApproachType,
   AtisFormState,
+  AtisHistoryEntry,
+  AtisTrend,
   OpMode,
   RcrThird,
-  SpeechStatus,
-  StudioLanguage,
-  StudioVoice,
   ToastItem,
 } from './types/atis';
 import {
-  digitsToIcao,
+  cycleNextLetter,
   formatDatisText,
   formatSpokenScript,
   getCurrentUtcHHMM,
+  validateAtisForm,
 } from './utils/atisFormatter';
 import {
-  disposeKokoroWorker,
-  synthesizeWithKokoro,
-} from './utils/kokoroTts';
+  parseLiveMetar,
+  parseRawMetarText,
+  type LiveMetarApiResponse,
+} from './utils/metarParser';
+import { triggerBlobDownload } from './utils/audioBatch';
+import {
+  HISTORY_MAX_ITEMS,
+  clearHistoryBlobs,
+  deleteHistoryEntryBlobs,
+  getHistoryFileBlob,
+  loadHistoryMetadata,
+  putHistoryFileBlob,
+  saveHistoryMetadata,
+} from './utils/historyStore';
+import { exportAtisSummaryPdf } from './utils/pdfExport';
+import { useBroadcastAudio } from './hooks/useBroadcastAudio';
 import { AddAirportModal } from './components/AddAirportModal';
 import { AirportsView } from './components/AirportsView';
 import { BroadcastConsole } from './components/BroadcastConsole';
-import { FlightTakeoffLoader } from './components/FlightTakeoffLoader';
-import { NoInternetPage } from './components/NoInternetPage';
+import { HistoryLogPanel } from './components/HistoryLogPanel';
 import { PhoneticsView } from './components/PhoneticsView';
 import { RunwayConditionStrip } from './components/RunwayConditionStrip';
 import { ToastStack } from './components/ToastStack';
 import { WindRunwayCompass } from './components/WindRunwayCompass';
 
 const CUSTOM_AIRPORTS_KEY = 'atis_studio_custom_airports_v1';
-const VOICE_PREFS_KEY = 'atis_studio_voice_prefs_v2';
-const VALID_VOICE_SET = new Set<string>(STUDIO_VOICES.map((v) => v.value));
-
-interface VoicePrefs {
-  studioVoice: StudioVoice;
-  studioLanguage: StudioLanguage;
-  rate: number;
-}
-
+const DRAFT_FORM_KEY = 'atis_studio_draft_form_v1';
 const RCR_CODE_MAP = new Map(RCR_CODES.map((c) => [c.val, c]));
 const THIRD_LABELS: Array<{ title: string; role: string }> = [
   { title: '1st Third', role: 'TDZ' },
@@ -70,11 +87,7 @@ function loadCustomAirports(): Record<string, Airport> {
       Object.entries(parsed as Record<string, Airport>).forEach(([key, ap]) => {
         if (!ap || typeof ap !== 'object' || !Array.isArray(ap.runways)) return;
         const runways = Array.from(
-          new Set(
-            ap.runways
-              .map((r) => String(r).trim().toUpperCase())
-              .filter(Boolean)
-          )
+          new Set(ap.runways.map((r) => String(r).trim().toUpperCase()).filter(Boolean))
         );
         if (runways.length > 0) {
           cleaned[key] = { ...ap, runways, isCustom: true };
@@ -88,14 +101,26 @@ function loadCustomAirports(): Record<string, Airport> {
   return {};
 }
 
-function loadVoicePrefs(): Partial<VoicePrefs> {
+function loadDraftForm(): AtisFormState {
   try {
-    const raw = window.localStorage.getItem(VOICE_PREFS_KEY);
-    if (!raw) return {};
-    return JSON.parse(raw) as Partial<VoicePrefs>;
+    const raw = window.localStorage.getItem(DRAFT_FORM_KEY);
+    if (!raw) return PRESET_VOHS;
+    const parsed = JSON.parse(raw) as Partial<AtisFormState>;
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.thirds) && parsed.thirds.length === 3) {
+      return {
+        ...PRESET_VOHS,
+        ...parsed,
+        thirds: [
+          { ...PRESET_VOHS.thirds[0], ...parsed.thirds[0] },
+          { ...PRESET_VOHS.thirds[1], ...parsed.thirds[1] },
+          { ...PRESET_VOHS.thirds[2], ...parsed.thirds[2] },
+        ],
+      };
+    }
   } catch {
-    return {};
+    // Ignore storage read errors
   }
+  return PRESET_VOHS;
 }
 
 function copyToClipboard(text: string): Promise<boolean> {
@@ -125,59 +150,41 @@ export default function App() {
   const [customAirports, setCustomAirports] = useState<Record<string, Airport>>(() =>
     loadCustomAirports()
   );
-  const [form, setForm] = useState<AtisFormState>(() => PRESET_VOHS);
+  const [form, setForm] = useState<AtisFormState>(() => loadDraftForm());
   const [manualDatis, setManualDatis] = useState<string | null>(null);
   const [manualSpoken, setManualSpoken] = useState<string | null>(null);
+  const [staleOverrideWarning, setStaleOverrideWarning] = useState(false);
+
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [editingAirport, setEditingAirport] = useState<Airport | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [checkingConnection, setCheckingConnection] = useState(false);
-  const [stillOfflineHint, setStillOfflineHint] = useState(false);
-  const [isBooting, setIsBooting] = useState(true);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setIsBooting(false);
-    }, 3000);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const [metarIcaoInput, setMetarIcaoInput] = useState<string>(() => loadDraftForm().icao);
+  const [rawMetarPaste, setRawMetarPaste] = useState('');
+  const [showRawPaste, setShowRawPaste] = useState(false);
+  const [metarLoading, setMetarLoading] = useState(false);
+  const [metarError, setMetarError] = useState<string | null>(null);
+  const [lastLiveMetar, setLastLiveMetar] = useState<{
+    icao: string;
+    rawOb: string;
+    obsTimeHHMM: string | null;
+    isVariableWind: boolean;
+    gustKt: number | null;
+    cached?: boolean;
+  } | null>(null);
 
-  // Kokoro-82M Free Unlimited HD Voice state
-  const [studioVoice, setStudioVoice] = useState<StudioVoice>(() => {
-    const saved = loadVoicePrefs().studioVoice;
-    return saved && VALID_VOICE_SET.has(saved) ? saved : 'am_michael';
-  });
-  const [studioLanguage, setStudioLanguage] = useState<StudioLanguage>(() => {
-    const saved = loadVoicePrefs().studioLanguage;
-    return saved === 'en-GB' || saved === 'en-US' ? saved : 'en-US';
-  });
-  const [synthesisLabel, setSynthesisLabel] = useState<string>(
-    'SYNTHESISING RTF AUDIO...'
+  const [historyEntries, setHistoryEntries] = useState<AtisHistoryEntry[]>(() =>
+    loadHistoryMetadata()
   );
-  const [synthesisProgress, setSynthesisProgress] = useState<number | null>(null);
-  const [audioError, setAudioError] = useState<string | null>(null);
-  const [lastAudioUrl, setLastAudioUrl] = useState<string | null>(null);
-
-  const [rate, setRate] = useState<number>(() => {
-    const saved = loadVoicePrefs().rate;
-    return typeof saved === 'number' && saved >= 0.7 && saved <= 1.4 ? saved : 1.0;
-  });
-  const [loopEnabled, setLoopEnabled] = useState(false);
-  const [speechStatus, setSpeechStatus] = useState<SpeechStatus>('IDLE');
+  const [playingHistoryId, setPlayingHistoryId] = useState<string | null>(null);
+  const historyAudioRef = useRef<HTMLAudioElement | null>(null);
+  const historyObjectUrlRef = useRef<string | null>(null);
 
   const toastSeq = useRef(0);
-  const loopTimerRef = useRef<number | null>(null);
-  const loopEnabledRef = useRef(loopEnabled);
-  const stopRequestedRef = useRef(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const audioCacheRef = useRef<Map<string, string>>(new Map());
-  const rateRef = useRef(rate);
-
-  loopEnabledRef.current = loopEnabled;
-  rateRef.current = rate;
 
   const pushToast = useCallback(
     (message: string, tone: ToastItem['tone'] = 'default') => {
@@ -186,17 +193,24 @@ export default function App() {
       setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((item) => item.id !== id));
-      }, 2600);
+      }, 2800);
     },
     []
   );
 
-  // Merge built-in and custom airports
+  // Merge built-in Indian airports + custom airports, strictly sorted A–Z by city/spoken name
   const airportsMap = useMemo<Record<string, Airport>>(() => {
     return { ...DEFAULT_AIRPORTS, ...customAirports };
   }, [customAirports]);
 
-  const airportList = useMemo(() => Object.values(airportsMap), [airportsMap]);
+  const airportList = useMemo(
+    () =>
+      Object.values(airportsMap).sort((a, b) =>
+        a.spokenName.localeCompare(b.spokenName, 'en', { sensitivity: 'base' })
+      ),
+    [airportsMap]
+  );
+
   const activeAirport = airportsMap[form.icao] ?? airportList[0];
   const activeAirportRunways = activeAirport?.runways ?? [];
   const activeRunway = activeAirportRunways.includes(form.runway)
@@ -208,7 +222,6 @@ export default function App() {
     [form, activeRunway]
   );
 
-  // Auto-generated outputs
   const autoDatisText = useMemo(
     () => formatDatisText(effectiveForm, activeAirport),
     [effectiveForm, activeAirport]
@@ -221,338 +234,326 @@ export default function App() {
   const datisText = manualDatis ?? autoDatisText;
   const spokenText = manualSpoken ?? autoSpokenText;
 
-  // Save custom airports to localStorage
+  const validationIssues = useMemo(() => validateAtisForm(effectiveForm), [effectiveForm]);
+
+  const handleRecordHistory = useCallback(
+    (entry: AtisHistoryEntry, blob: Blob, fileKind: 'wav' | 'pdf' = 'wav') => {
+      setHistoryEntries((prev) => {
+        const existingIdx = prev.findIndex(
+          (item) =>
+            item.icao === entry.icao &&
+            item.opMode === entry.opMode &&
+            item.infoLetter === entry.infoLetter &&
+            item.datisText === entry.datisText &&
+            item.spokenText === entry.spokenText &&
+            (fileKind === 'pdf' || !item.hasAudio || item.voice === entry.voice)
+        );
+        let next: AtisHistoryEntry[];
+        if (existingIdx !== -1) {
+          const existing = prev[existingIdx];
+          const merged: AtisHistoryEntry = {
+            ...existing,
+            createdAt: entry.createdAt,
+            hasAudio: existing.hasAudio || entry.hasAudio,
+            wavFilename: entry.hasAudio ? entry.wavFilename : existing.wavFilename,
+            durationSec: entry.hasAudio ? entry.durationSec : existing.durationSec,
+            voice: entry.hasAudio ? entry.voice : existing.voice,
+            voiceLabel: entry.hasAudio ? entry.voiceLabel : existing.voiceLabel,
+            hasPdf: existing.hasPdf || entry.hasPdf,
+            pdfFilename: entry.hasPdf ? entry.pdfFilename : existing.pdfFilename,
+          };
+          void putHistoryFileBlob(existing.id, fileKind, blob);
+          next = [merged, ...prev.filter((_, i) => i !== existingIdx)];
+        } else {
+          void putHistoryFileBlob(entry.id, fileKind, blob);
+          const removed = prev.slice(HISTORY_MAX_ITEMS - 1);
+          removed.forEach((r) => void deleteHistoryEntryBlobs(r.id));
+          next = [entry, ...prev.slice(0, HISTORY_MAX_ITEMS - 1)];
+        }
+        saveHistoryMetadata(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const stopHistoryReplay = useCallback(() => {
+    if (historyAudioRef.current) {
+      historyAudioRef.current.pause();
+      historyAudioRef.current = null;
+    }
+    if (historyObjectUrlRef.current) {
+      URL.revokeObjectURL(historyObjectUrlRef.current);
+      historyObjectUrlRef.current = null;
+    }
+    setPlayingHistoryId(null);
+  }, []);
+
+  const audio = useBroadcastAudio({
+    datisText,
+    spokenText,
+    activeAirport,
+    form: effectiveForm,
+    isSpokenEdited: manualSpoken !== null,
+    onRecordHistory: handleRecordHistory,
+    pushToast,
+  });
+
+  const handleReplayHistory = useCallback(
+    async (entry: AtisHistoryEntry) => {
+      audio.stopSpeech();
+      stopHistoryReplay();
+      const blob = await getHistoryFileBlob(entry.id, 'wav');
+      if (!blob) {
+        pushToast('Audio recording is no longer cached for this entry.', 'warning');
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      historyObjectUrlRef.current = url;
+      const el = new Audio(url);
+      historyAudioRef.current = el;
+      el.onplay = () => setPlayingHistoryId(entry.id);
+      el.onended = () => stopHistoryReplay();
+      el.onerror = () => {
+        stopHistoryReplay();
+        pushToast('Unable to replay saved audio recording.', 'warning');
+      };
+      void el.play().catch(() => {
+        stopHistoryReplay();
+        pushToast('Audio playback was blocked by the browser.', 'warning');
+      });
+    },
+    [audio, stopHistoryReplay, pushToast]
+  );
+
+  const handleDownloadHistoryAudio = useCallback(
+    async (entry: AtisHistoryEntry) => {
+      const blob = await getHistoryFileBlob(entry.id, 'wav');
+      if (!blob) {
+        pushToast('Audio recording is no longer cached for this entry.', 'warning');
+        return;
+      }
+      triggerBlobDownload(blob, entry.wavFilename);
+      pushToast(`Downloaded ${entry.wavFilename}`, 'success');
+    },
+    [pushToast]
+  );
+
+  const handleDownloadHistoryPdf = useCallback(
+    async (entry: AtisHistoryEntry) => {
+      const blob = await getHistoryFileBlob(entry.id, 'pdf');
+      if (!blob) {
+        pushToast('PDF report is no longer cached for this entry.', 'warning');
+        return;
+      }
+      const name = entry.pdfFilename ?? `${entry.icao}_${entry.opMode}_INFO_${entry.infoLetter}_${entry.obsTime}Z.pdf`;
+      triggerBlobDownload(blob, name);
+      pushToast(`Downloaded ${name}`, 'success');
+    },
+    [pushToast]
+  );
+
+  const handleLoadHistoryEntry = useCallback(
+    (entry: AtisHistoryEntry) => {
+      setManualDatis(entry.datisText);
+      setManualSpoken(entry.spokenText);
+      setStaleOverrideWarning(false);
+      setView('output');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      pushToast(
+        `Loaded ${entry.icao} ${entry.opMode} INFO ${entry.infoLetter} into Output.`,
+        'success'
+      );
+    },
+    [pushToast]
+  );
+
+  const handleDeleteHistoryEntry = useCallback(
+    (id: string) => {
+      if (playingHistoryId === id) {
+        stopHistoryReplay();
+      }
+      void deleteHistoryEntryBlobs(id);
+      setHistoryEntries((prev) => {
+        const next = prev.filter((item) => item.id !== id);
+        saveHistoryMetadata(next);
+        return next;
+      });
+      pushToast('Removed entry from history log.');
+    },
+    [playingHistoryId, stopHistoryReplay, pushToast]
+  );
+
+  const handleClearHistory = useCallback(() => {
+    stopHistoryReplay();
+    void clearHistoryBlobs();
+    setHistoryEntries([]);
+    saveHistoryMetadata([]);
+    pushToast('Cleared history log.');
+  }, [stopHistoryReplay, pushToast]);
+
+  useEffect(() => {
+    return () => {
+      if (historyAudioRef.current) {
+        historyAudioRef.current.pause();
+        historyAudioRef.current = null;
+      }
+      if (historyObjectUrlRef.current) {
+        URL.revokeObjectURL(historyObjectUrlRef.current);
+        historyObjectUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  // Persist custom airports and draft form
   useEffect(() => {
     try {
-      window.localStorage.setItem(
-        CUSTOM_AIRPORTS_KEY,
-        JSON.stringify(customAirports)
-      );
+      window.localStorage.setItem(CUSTOM_AIRPORTS_KEY, JSON.stringify(customAirports));
     } catch {
       // Ignore storage write errors
     }
   }, [customAirports]);
 
-  // Save voice preferences to localStorage
   useEffect(() => {
     try {
-      const prefs: VoicePrefs = {
-        studioVoice,
-        studioLanguage,
-        rate,
-      };
-      window.localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(prefs));
+      window.localStorage.setItem(DRAFT_FORM_KEY, JSON.stringify(form));
     } catch {
       // Ignore storage write errors
     }
-  }, [studioVoice, studioLanguage, rate]);
+  }, [form]);
 
-  // Keep studio audio playbackRate in sync live when user drags speed slider
+  // Keep persisted form.runway strictly locked to the selected airport's runways
   useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.playbackRate = Math.max(0.7, Math.min(1.4, rate));
+    if (activeAirportRunways.length > 0 && !activeAirportRunways.includes(form.runway)) {
+      setForm((prev) => ({ ...prev, runway: activeAirportRunways[0] }));
     }
-  }, [rate]);
+  }, [activeAirportRunways, form.runway]);
 
-  // Cleanup audio playback, Kokoro worker, and cached blob URLs on unmount
-  useEffect(() => {
-    const cache = audioCacheRef.current;
-    return () => {
-      stopRequestedRef.current = true;
-      if (loopTimerRef.current !== null) {
-        window.clearTimeout(loopTimerRef.current);
-      }
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-      disposeKokoroWorker();
-      cache.forEach((url) => URL.revokeObjectURL(url));
-      cache.clear();
-    };
-  }, []);
-
-  // Keep track of whether the current script+voice tuple already has a cached WAV
-  const currentAudioCacheKey = useMemo(
-    () => `${spokenText.trim()}|${studioVoice}`,
-    [spokenText, studioVoice]
-  );
-
-  useEffect(() => {
-    const cached = audioCacheRef.current.get(currentAudioCacheKey) ?? null;
-    setLastAudioUrl(cached);
-  }, [currentAudioCacheKey]);
-
-  // Natural Voice (HD) Audio controls
-  const stopSpeech = useCallback(() => {
-    stopRequestedRef.current = true;
-    if (loopTimerRef.current !== null) {
-      window.clearTimeout(loopTimerRef.current);
-      loopTimerRef.current = null;
-    }
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-    }
-    setSpeechStatus('IDLE');
-  }, []);
-
-  // Track internet connectivity and show dedicated offline page when disconnected
+  // Non-blocking connectivity tracking (app stays fully usable offline)
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      setStillOfflineHint(false);
       setCheckingConnection(false);
     };
     const handleOffline = () => {
-      stopSpeech();
       setIsOnline(false);
-      setStillOfflineHint(false);
     };
-
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [stopSpeech]);
+  }, []);
 
   const handleRetryConnection = useCallback(async () => {
     setCheckingConnection(true);
-    setStillOfflineHint(false);
-    const minSpin = new Promise((resolve) => window.setTimeout(resolve, 700));
     try {
-      const [res] = await Promise.all([
-        fetch('/api/health', {
-          method: 'GET',
-          cache: 'no-store',
-        }),
-        minSpin,
-      ]);
+      const res = await fetch('/api/health', { method: 'GET', cache: 'no-store' });
       if (res.ok && navigator.onLine) {
         setIsOnline(true);
-        setAudioError(null);
+        pushToast('Connection restored.', 'success');
       } else {
-        setStillOfflineHint(true);
+        pushToast('Still offline — local console features remain active.', 'warning');
       }
     } catch {
-      await minSpin;
-      setStillOfflineHint(true);
+      pushToast('Still offline — local console features remain active.', 'warning');
     } finally {
       setCheckingConnection(false);
     }
-  }, []);
+  }, [pushToast]);
 
-  const playAudioUrl = useCallback((objectUrl: string, allowLoop = true) => {
-    if (audioRef.current) {
-      audioRef.current.pause();
+  // Mark manual overrides as potentially stale when key inputs change
+  const markOverrideStaleIfEdited = useCallback(() => {
+    if (manualDatis !== null || manualSpoken !== null) {
+      setStaleOverrideWarning(true);
     }
-    const audio = new Audio(objectUrl);
-    audio.playbackRate = Math.max(0.7, Math.min(1.4, rateRef.current));
-    audioRef.current = audio;
+  }, [manualDatis, manualSpoken]);
 
-    audio.onplay = () => setSpeechStatus('SPEAKING');
-    audio.onpause = () => {
-      if (!audio.ended && !stopRequestedRef.current) {
-        setSpeechStatus('PAUSED');
-      }
-    };
-    audio.onended = () => {
-      if (allowLoop && !stopRequestedRef.current && loopEnabledRef.current) {
-        setSpeechStatus('IDLE');
-        loopTimerRef.current = window.setTimeout(() => {
-          if (!stopRequestedRef.current && loopEnabledRef.current && audioRef.current === audio) {
-            audio.currentTime = 0;
-            audio.playbackRate = Math.max(0.7, Math.min(1.4, rateRef.current));
-            void audio.play().catch(() => {
-              setSpeechStatus('IDLE');
-              setAudioError('Audio playback was blocked by the browser. Click Play again.');
-            });
-          }
-        }, 2000);
-      } else {
-        setSpeechStatus('IDLE');
-      }
-    };
-    audio.onerror = () => {
-      setSpeechStatus('IDLE');
-      setAudioError('Unable to play generated audio in this browser.');
-    };
-
-    void audio.play().catch(() => {
-      setSpeechStatus('IDLE');
-      setAudioError('Audio playback was blocked by the browser. Click Play again.');
-    });
-  }, []);
-
-  const synthesizeAndPlay = useCallback(
-    (overrideText?: string, isPreview = false) => {
-      const text = (overrideText ?? spokenText).trim();
-      if (!text) {
-        pushToast('Spoken script is empty.', 'warning');
-        return;
-      }
-
-      if (loopTimerRef.current !== null) {
-        window.clearTimeout(loopTimerRef.current);
-        loopTimerRef.current = null;
-      }
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-        abortControllerRef.current = null;
-      }
-      stopRequestedRef.current = false;
-      setAudioError(null);
-
-      const cacheKey = `${text}|${studioVoice}`;
-      const cachedUrl = audioCacheRef.current.get(cacheKey);
-      if (cachedUrl) {
-        if (!isPreview) setLastAudioUrl(cachedUrl);
-        playAudioUrl(cachedUrl, !isPreview);
-        return;
-      }
-
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
-      setSynthesisLabel('SYNTHESISING RTF AUDIO...');
-      setSynthesisProgress(null);
-      setSpeechStatus('LOADING');
-
-      void synthesizeWithKokoro({
-        text,
-        voice: studioVoice,
-        speed: 1.0, // live speed adjustment handled instantly via playbackRate
-        signal: controller.signal,
-        onProgress: (update) => {
-          if (controller.signal.aborted || stopRequestedRef.current) return;
-          setSynthesisLabel(update.message);
-          setSynthesisProgress(update.progress);
-        },
-      })
-        .then((blob) => {
-          if (controller.signal.aborted || stopRequestedRef.current) return;
-          abortControllerRef.current = null;
-          setSynthesisProgress(null);
-          const url = URL.createObjectURL(blob);
-          const cache = audioCacheRef.current;
-          if (cache.size >= 12) {
-            const oldestKey = cache.keys().next().value;
-            if (oldestKey) {
-              const oldUrl = cache.get(oldestKey);
-              if (oldUrl) URL.revokeObjectURL(oldUrl);
-              cache.delete(oldestKey);
-            }
-          }
-          cache.set(cacheKey, url);
-          if (!isPreview) setLastAudioUrl(url);
-          playAudioUrl(url, !isPreview);
-        })
-        .catch((err: unknown) => {
-          if (controller.signal.aborted || stopRequestedRef.current) return;
-          abortControllerRef.current = null;
-          setSynthesisProgress(null);
-          if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            setIsOnline(false);
-            setSpeechStatus('IDLE');
-            return;
-          }
-          const msg =
-            err instanceof Error
-              ? err.message
-              : 'Unable to synthesise Kokoro-82M voice right now.';
-          setAudioError(msg);
-          setSpeechStatus('IDLE');
-          pushToast(msg, 'warning');
-        });
+  const updateForm = useCallback(
+    (patch: Partial<AtisFormState>) => {
+      markOverrideStaleIfEdited();
+      setForm((prev) => ({ ...prev, ...patch }));
     },
-    [studioVoice, spokenText, pushToast, playAudioUrl]
+    [markOverrideStaleIfEdited]
   );
-
-  const handlePreviewVoice = useCallback(() => {
-    const apName = activeAirport?.spokenName ?? 'Hyderabad';
-    const letterWord = NATO_PHONETIC[form.infoLetter] ?? 'Golf';
-    const qnhSpoken = digitsToIcao(form.qnhHpa || '1012');
-    const sample = `${apName} ${form.opMode === 'DEP' ? 'Departure' : 'Arrival'} Information ${letterWord}. QNH ${qnhSpoken}.`;
-    synthesizeAndPlay(sample, true);
-  }, [activeAirport?.spokenName, form.infoLetter, form.opMode, form.qnhHpa, synthesizeAndPlay]);
-
-  const handlePauseResume = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (!audio.paused && !audio.ended) {
-      audio.pause();
-      setSpeechStatus('PAUSED');
-    } else if (audio.paused && audio.src) {
-      void audio.play();
-      setSpeechStatus('SPEAKING');
-    }
-  }, []);
-
-  const handleDownloadAudio = useCallback(() => {
-    if (!lastAudioUrl) return;
-    const filename = `${activeAirport?.icao ?? form.icao}_${form.opMode}_INFO_${form.infoLetter}.wav`;
-    const link = document.createElement('a');
-    link.href = lastAudioUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    pushToast(`Downloaded ${filename}`, 'success');
-  }, [lastAudioUrl, activeAirport?.icao, form.icao, form.opMode, form.infoLetter, pushToast]);
-
-  // Form update helpers
-  const updateForm = useCallback((patch: Partial<AtisFormState>) => {
-    setForm((prev) => ({ ...prev, ...patch }));
-  }, []);
 
   const handleSelectAirport = useCallback(
     (icao: string) => {
       const target = airportsMap[icao];
       if (!target) return;
       const firstRunway = target.runways[0] ?? '';
+      markOverrideStaleIfEdited();
       setForm((prev) => ({
         ...prev,
         icao,
         runway: firstRunway,
       }));
+      setMetarIcaoInput(icao);
+      setMetarError(null);
       pushToast(
         `${target.icao}: ${target.runways.length} ${
           target.runways.length === 1 ? 'runway' : 'runways'
         } loaded (${target.runways.join(', ')})`
       );
     },
-    [airportsMap, pushToast]
+    [airportsMap, markOverrideStaleIfEdited, pushToast]
   );
 
-  const handleSetOpMode = useCallback((opMode: OpMode) => {
-    setForm((prev) => ({ ...prev, opMode }));
-  }, []);
+  const handleLoadPreset = useCallback(
+    (preset: AtisFormState, label: string) => {
+      setForm({
+        ...preset,
+        thirds: [
+          { ...preset.thirds[0] },
+          { ...preset.thirds[1] },
+          { ...preset.thirds[2] },
+        ],
+      });
+      setMetarIcaoInput(preset.icao);
+      setManualDatis(null);
+      setManualSpoken(null);
+      setStaleOverrideWarning(false);
+      setMetarError(null);
+      pushToast(`Loaded scenario preset: ${label}`, 'success');
+    },
+    [pushToast]
+  );
 
-  const handleUpdateThird = useCallback((index: 0 | 1 | 2, patch: Partial<RcrThird>) => {
-    setForm((prev) => {
-      const next: [RcrThird, RcrThird, RcrThird] = [
-        { ...prev.thirds[0] },
-        { ...prev.thirds[1] },
-        { ...prev.thirds[2] },
-      ];
-      const merged = { ...next[index], ...patch };
-      if (patch.contam && !DEPTH_CONTAMINANTS.has(patch.contam)) {
-        merged.depth = '';
-      }
-      next[index] = merged;
-      return { ...prev, thirds: next };
-    });
-  }, []);
+  const handleSetOpMode = useCallback(
+    (opMode: OpMode) => {
+      markOverrideStaleIfEdited();
+      setForm((prev) => ({ ...prev, opMode }));
+    },
+    [markOverrideStaleIfEdited]
+  );
+
+  const handleUpdateThird = useCallback(
+    (index: 0 | 1 | 2, patch: Partial<RcrThird>) => {
+      markOverrideStaleIfEdited();
+      setForm((prev) => {
+        const next: [RcrThird, RcrThird, RcrThird] = [
+          { ...prev.thirds[0] },
+          { ...prev.thirds[1] },
+          { ...prev.thirds[2] },
+        ];
+        const merged = { ...next[index], ...patch };
+        if (patch.contam && !DEPTH_CONTAMINANTS.has(patch.contam)) {
+          merged.depth = '';
+        }
+        if (patch.contam === 'DRY' && !patch.cov) {
+          merged.cov = 'NR';
+          merged.code = '6';
+        }
+        next[index] = merged;
+        return { ...prev, thirds: next };
+      });
+    },
+    [markOverrideStaleIfEdited]
+  );
 
   const handleApplyFirstThirdToAll = useCallback(() => {
+    markOverrideStaleIfEdited();
     setForm((prev) => {
       const first = prev.thirds[0];
       return {
@@ -561,22 +562,26 @@ export default function App() {
       };
     });
     pushToast('Copied 1st third condition to all runway thirds.');
-  }, [pushToast]);
+  }, [markOverrideStaleIfEdited, pushToast]);
 
-  const handleAppendWxToken = useCallback((token: string) => {
-    setForm((prev) => {
-      const current = prev.wxClouds.trim();
-      const tokens = current ? current.toUpperCase().split(/\s+/) : [];
-      if (token === 'CAVOK') {
-        return { ...prev, wxClouds: 'CAVOK' };
-      }
-      const filtered = tokens.filter((t) => t !== 'CAVOK');
-      if (filtered.includes(token)) {
-        return { ...prev, wxClouds: filtered.join(' ') };
-      }
-      return { ...prev, wxClouds: [...filtered, token].join(' ') };
-    });
-  }, []);
+  const handleAppendWxToken = useCallback(
+    (token: string) => {
+      markOverrideStaleIfEdited();
+      setForm((prev) => {
+        const current = prev.wxClouds.trim();
+        const tokens = current ? current.toUpperCase().split(/\s+/) : [];
+        if (token === 'CAVOK') {
+          return { ...prev, wxClouds: 'CAVOK', visKm: Math.max(prev.visKm, 10) };
+        }
+        const filtered = tokens.filter((t) => t !== 'CAVOK');
+        if (filtered.includes(token)) {
+          return { ...prev, wxClouds: filtered.filter((t) => t !== token).join(' ') };
+        }
+        return { ...prev, wxClouds: [...filtered, token].join(' ') };
+      });
+    },
+    [markOverrideStaleIfEdited]
+  );
 
   const handleUseCurrentUtc = useCallback(() => {
     const utc = getCurrentUtcHHMM();
@@ -584,18 +589,51 @@ export default function App() {
     pushToast(`Observation time set to ${utc}Z`);
   }, [updateForm, pushToast]);
 
+  const handleCycleInfoLetter = useCallback(() => {
+    const nextLetter = cycleNextLetter(form.infoLetter);
+    const utc = getCurrentUtcHHMM();
+    updateForm({ infoLetter: nextLetter, obsTime: utc });
+    pushToast(`Advanced to INFO ${nextLetter} (${NATO_PHONETIC[nextLetter]}) · ${utc}Z`, 'success');
+  }, [form.infoLetter, updateForm, pushToast]);
+
   const handleSaveAirport = useCallback(
-    (airport: Airport) => {
-      setCustomAirports((prev) => ({
-        ...prev,
-        [airport.icao]: airport,
-      }));
+    (airport: Airport, originalIcao?: string) => {
+      setCustomAirports((prev) => {
+        const next = { ...prev };
+        if (originalIcao && originalIcao !== airport.icao) {
+          delete next[originalIcao];
+        }
+        next[airport.icao] = airport;
+        return next;
+      });
       setForm((prev) => ({
         ...prev,
         icao: airport.icao,
-        runway: airport.runways[0] ?? prev.runway,
+        runway: airport.runways.includes(prev.runway)
+          ? prev.runway
+          : airport.runways[0] ?? prev.runway,
       }));
-      pushToast(`Added ${airport.spokenName} (${airport.icao}).`, 'success');
+      setMetarIcaoInput(airport.icao);
+      setMetarError(null);
+      setEditingAirport(null);
+      pushToast(
+        `${originalIcao ? 'Updated' : 'Added'} ${airport.spokenName} (${airport.icao}).`,
+        'success'
+      );
+    },
+    [pushToast]
+  );
+
+  const handleImportCustomAirports = useCallback(
+    (imported: Airport[]) => {
+      setCustomAirports((prev) => {
+        const next = { ...prev };
+        imported.forEach((ap) => {
+          next[ap.icao] = { ...ap, isCustom: true };
+        });
+        return next;
+      });
+      pushToast(`Imported ${imported.length} local station(s).`, 'success');
     },
     [pushToast]
   );
@@ -609,15 +647,17 @@ export default function App() {
       });
       setForm((prev) => {
         if (prev.icao !== icao) return prev;
+        const fallback = airportList.find((a) => a.icao !== icao) ?? DEFAULT_AIRPORTS.VIDP;
+        setMetarIcaoInput(fallback.icao);
         return {
           ...prev,
-          icao: 'VOHS',
-          runway: DEFAULT_AIRPORTS.VOHS.runways[0],
+          icao: fallback.icao,
+          runway: fallback.runways[0],
         };
       });
-      pushToast(`Removed ${icao} from custom airports.`);
+      pushToast(`Removed ${icao} from local stations.`);
     },
-    [pushToast]
+    [airportList, pushToast]
   );
 
   const handleCopy = useCallback(
@@ -632,50 +672,237 @@ export default function App() {
     [pushToast]
   );
 
+  const applyParsedMetar = useCallback(
+    (parsed: NonNullable<ReturnType<typeof parseRawMetarText>>, cached = false) => {
+      const hadManualOverrides = manualDatis !== null || manualSpoken !== null;
+      setForm((prev) => ({
+        ...prev,
+        ...parsed.patch,
+      }));
+      if (hadManualOverrides) {
+        setManualDatis(null);
+        setManualSpoken(null);
+      }
+      setStaleOverrideWarning(false);
+      setLastLiveMetar({
+        icao: parsed.icao,
+        rawOb: parsed.rawOb,
+        obsTimeHHMM: parsed.obsTimeHHMM,
+        isVariableWind: parsed.isVariableWind,
+        gustKt: parsed.gustKt,
+        cached,
+      });
+      const details = parsed.summaryFields.length
+        ? parsed.summaryFields.join(', ')
+        : 'fields';
+      pushToast(
+        `METAR ${parsed.icao} applied (${details})${
+          hadManualOverrides ? ' · outputs synced' : ''
+        }`,
+        'success'
+      );
+    },
+    [manualDatis, manualSpoken, pushToast]
+  );
+
+  const handleFetchMetar = useCallback(async () => {
+    const cleanIcao = metarIcaoInput.trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9]{3}$/.test(cleanIcao)) {
+      setMetarError('Enter a valid 4-character ICAO code (e.g. VOHS, VIDP, VABB).');
+      return;
+    }
+
+    setMetarLoading(true);
+    setMetarError(null);
+    try {
+      const response = await fetch(`/api/metar?icao=${encodeURIComponent(cleanIcao)}`, {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      const data = (await response.json().catch(() => null)) as
+        | (LiveMetarApiResponse & { error?: string })
+        | null;
+
+      if (!response.ok || !data || typeof data.rawOb !== 'string') {
+        const msg = data?.error || `Could not fetch live METAR for ${cleanIcao}.`;
+        setMetarError(msg);
+        pushToast(msg, 'warning');
+        return;
+      }
+
+      const parsed = parseLiveMetar(data);
+      applyParsedMetar(parsed, Boolean(data.cached));
+    } catch {
+      const msg = 'Network error while reaching the live METAR service.';
+      setMetarError(msg);
+      pushToast(msg, 'warning');
+    } finally {
+      setMetarLoading(false);
+    }
+  }, [metarIcaoInput, applyParsedMetar, pushToast]);
+
+  const handleParseRawMetar = useCallback(() => {
+    const parsed = parseRawMetarText(rawMetarPaste, activeAirport?.icao ?? form.icao);
+    if (!parsed) {
+      setMetarError('Paste a valid METAR/SPECI line (e.g. VIDP 0340Z 27007KT 0800 FG VV002 10/09 Q1017).');
+      return;
+    }
+    setMetarError(null);
+    applyParsedMetar(parsed, false);
+    setRawMetarPaste('');
+    setShowRawPaste(false);
+  }, [rawMetarPaste, activeAirport?.icao, form.icao, applyParsedMetar]);
+
+  const handleExportPdf = useCallback(() => {
+    try {
+      const { filename, blob } = exportAtisSummaryPdf({
+        form: effectiveForm,
+        airport: activeAirport,
+        activeRunway,
+        datisText,
+        spokenText,
+        isDatisEdited: manualDatis !== null,
+        isSpokenEdited: manualSpoken !== null,
+        rate: audio.rate,
+        liveMetarRaw: lastLiveMetar?.rawOb ?? null,
+        liveMetarIcao: lastLiveMetar?.icao ?? null,
+      });
+      const icao = activeAirport?.icao ?? effectiveForm.icao;
+      const obsTime = (effectiveForm.obsTime || '0000').padStart(4, '0').slice(0, 4);
+      handleRecordHistory(
+        {
+          id: `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          createdAt: Date.now(),
+          icao,
+          airportName: activeAirport?.spokenName ?? icao,
+          opMode: effectiveForm.opMode,
+          infoLetter: effectiveForm.infoLetter,
+          obsTime,
+          runway: activeRunway,
+          datisText,
+          spokenText,
+          voice: audio.studioVoice,
+          voiceLabel: '',
+          durationSec: 0,
+          hasAudio: false,
+          wavFilename: '',
+          hasPdf: true,
+          pdfFilename: filename,
+          isEdited: manualDatis !== null || manualSpoken !== null,
+        },
+        blob,
+        'pdf'
+      );
+      pushToast(`Exported ${filename} · saved to History`, 'success');
+    } catch {
+      pushToast('Unable to generate PDF summary.', 'warning');
+    }
+  }, [
+    effectiveForm,
+    activeAirport,
+    activeRunway,
+    datisText,
+    spokenText,
+    manualDatis,
+    manualSpoken,
+    audio.rate,
+    audio.studioVoice,
+    lastLiveMetar,
+    handleRecordHistory,
+    pushToast,
+  ]);
+
+  const handleResetAllOverrides = useCallback(() => {
+    setManualDatis(null);
+    setManualSpoken(null);
+    setStaleOverrideWarning(false);
+    pushToast('Outputs re-synced to live parameters.', 'success');
+  }, [pushToast]);
+
+  const activeWxTokens = useMemo(
+    () =>
+      new Set(
+        form.wxClouds
+          .trim()
+          .toUpperCase()
+          .split(/\s+/)
+          .filter(Boolean)
+      ),
+    [form.wxClouds]
+  );
+
   const visMeters = Math.round(Math.max(0, Math.min(25, form.visKm)) * 1000);
   const autoHeader = `${activeAirport?.icao ?? form.icao} ${form.opMode} ATIS INFO ${form.infoLetter}`;
+  const obsTimePadded = (form.obsTime || '0000').padStart(4, '0').slice(0, 4);
+  const metaSummary = `${activeAirport?.spokenName ?? ''} · ${activeAirport?.freq ?? ''} · RWY ${activeRunway} · ${obsTimePadded}Z`;
+  const pdfFilename = `${activeAirport?.icao ?? form.icao}_${form.opMode}_INFO_${form.infoLetter}_${obsTimePadded}Z.pdf`;
+  const wavFilename = `${activeAirport?.icao ?? form.icao}_${form.opMode}_INFO_${form.infoLetter}_${obsTimePadded}Z${manualSpoken !== null ? '_EDITED' : ''}.wav`;
+  const batchBaseName = `${activeAirport?.icao ?? form.icao}_ARR_DEP_INFO_${form.infoLetter}_${obsTimePadded}Z`;
 
-  if (!isOnline) {
-    return (
-      <NoInternetPage
-        checking={checkingConnection}
-        stillOfflineHint={stillOfflineHint}
-        onRetry={handleRetryConnection}
-      />
-    );
-  }
+  const goToOutput = useCallback(() => {
+    setView('output');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
-  if (isBooting) {
-    return (
-      <FlightTakeoffLoader
-        variant="screen"
-        label="INITIALISING ATIS TERMINAL..."
-      />
-    );
-  }
+  const goToBuilder = useCallback(() => {
+    setView('builder');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   return (
-    <div className="min-h-screen bg-[#0b1117] text-slate-100">
-      {/* Three-Zone Top Bar */}
+    <div className="min-h-screen bg-[#0b1117] text-slate-100 flex flex-col">
+      {/* Non-blocking offline notice bar */}
+      {!isOnline && (
+        <div
+          className="bg-amber-500/15 border-b border-amber-500/40 text-amber-100 px-4 sm:px-6 lg:px-8 py-2 text-xs"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="w-full max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2">
+              <WifiOff className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              Offline mode — D-ATIS builder, PDF export, Aerodromes &amp; cached audio remain active. Live METAR and uncached TTS require internet.
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleRetryConnection()}
+              disabled={checkingConnection}
+              className="inline-flex items-center gap-1.5 font-semibold text-amber-200 hover:text-white underline whitespace-nowrap"
+            >
+              {checkingConnection ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3 h-3" />
+              )}
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Responsive Three-Zone Top Bar */}
       <header className="border-b border-[#1f2a37] bg-[#0b1117]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line brand wordmark */}
+        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           <button
             type="button"
             onClick={() => setView('builder')}
-            className="text-base sm:text-lg font-semibold tracking-wider text-white font-mono whitespace-nowrap shrink-0 hover:text-sky-300 transition-colors"
+            className="text-base sm:text-lg font-bold tracking-[0.18em] text-white font-mono whitespace-nowrap shrink-0 hover:text-sky-300 transition-colors"
           >
-            ATS · ATIS / GRF
+            ATIS
           </button>
 
-          {/* Zone 2: Clean text navigation links */}
-          <nav className="flex items-center gap-6 text-sm font-medium" aria-label="Primary">
+          <nav
+            className="flex items-center gap-3.5 sm:gap-6 text-xs sm:text-sm font-medium overflow-x-auto no-scrollbar"
+            aria-label="Primary"
+          >
             {(
               [
                 { id: 'builder', label: 'Console' },
-                { id: 'airports', label: 'Aerodromes' },
+                { id: 'output', label: 'Output' },
+                { id: 'history', label: 'History', count: historyEntries.length },
+                { id: 'airports', label: 'Aerodromes', count: airportList.length },
                 { id: 'phonetics', label: 'RTF Ref' },
-              ] as const
+              ] as Array<{ id: AppView; label: string; count?: number }>
             ).map((item) => (
               <button
                 key={item.id}
@@ -688,6 +915,11 @@ export default function App() {
                 }`}
               >
                 {item.label}
+                {typeof item.count === 'number' && item.count > 0 && (
+                  <span className="hidden sm:inline ml-1 text-slate-500 tabular-nums">
+                    ({item.count})
+                  </span>
+                )}
               </button>
             ))}
           </nav>
@@ -695,7 +927,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+      <main className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-5 sm:py-6 flex-1">
         {view === 'airports' && (
           <AirportsView
             airports={airportList}
@@ -705,31 +937,140 @@ export default function App() {
               setView('builder');
               pushToast(`Station ${icao} active.`);
             }}
+            onEditCustomAirport={(ap) => {
+              setEditingAirport(ap);
+              setAddModalOpen(true);
+            }}
             onDeleteCustomAirport={handleDeleteCustomAirport}
-            onOpenAddModal={() => setAddModalOpen(true)}
+            onOpenAddModal={() => {
+              setEditingAirport(null);
+              setAddModalOpen(true);
+            }}
+            onImportCustomAirports={handleImportCustomAirports}
           />
         )}
 
         {view === 'phonetics' && <PhoneticsView />}
 
+        {view === 'history' && (
+          <HistoryLogPanel
+            entries={historyEntries}
+            currentDatis={datisText}
+            currentSpoken={spokenText}
+            playingHistoryId={playingHistoryId}
+            onReplayEntry={(entry) => void handleReplayHistory(entry)}
+            onStopReplay={stopHistoryReplay}
+            onDownloadEntryAudio={(entry) => void handleDownloadHistoryAudio(entry)}
+            onDownloadEntryPdf={(entry) => void handleDownloadHistoryPdf(entry)}
+            onLoadEntry={handleLoadHistoryEntry}
+            onDeleteEntry={handleDeleteHistoryEntry}
+            onClearAll={handleClearHistory}
+            onGoToOutput={goToOutput}
+          />
+        )}
+
+        {view === 'output' && (
+          <BroadcastConsole
+            headerLabel={autoHeader}
+            metaSummary={metaSummary}
+            pdfFilename={pdfFilename}
+            wavFilename={wavFilename}
+            batchBaseName={batchBaseName}
+            validationIssues={validationIssues}
+            onBackToEdit={goToBuilder}
+            datisText={datisText}
+            spokenText={spokenText}
+            isDatisEdited={manualDatis !== null}
+            isSpokenEdited={manualSpoken !== null}
+            staleOverrideWarning={staleOverrideWarning}
+            onChangeDatis={(val) => setManualDatis(val)}
+            onChangeSpoken={(val) => setManualSpoken(val)}
+            onResetDatis={() => {
+              setManualDatis(null);
+              if (manualSpoken === null) setStaleOverrideWarning(false);
+            }}
+            onResetSpoken={() => {
+              setManualSpoken(null);
+              if (manualDatis === null) setStaleOverrideWarning(false);
+            }}
+            onResetAllOverrides={handleResetAllOverrides}
+            onCopy={handleCopy}
+            studioVoice={audio.studioVoice}
+            onChangeStudioVoice={audio.setStudioVoice}
+            studioLanguage={audio.studioLanguage}
+            onChangeStudioLanguage={audio.setStudioLanguage}
+            synthesisLabel={audio.synthesisLabel}
+            synthesisProgress={audio.synthesisProgress}
+            hasGeneratedAudio={audio.hasGeneratedAudio}
+            audioDuration={audio.audioDuration}
+            audioCurrentTime={audio.audioCurrentTime}
+            activeAction={audio.activeAction}
+            onSeekAudio={audio.handleSeekAudio}
+            onGenerateAudio={audio.handleGenerateOnly}
+            onBatchExport={(fmt) => void audio.handleBatchExport(fmt)}
+            onDownloadAudio={audio.handleDownloadAudio}
+            onExportPdf={handleExportPdf}
+            audioError={audio.audioError}
+            onPreviewVoice={audio.handlePreviewVoice}
+            rate={audio.rate}
+            loopEnabled={audio.loopEnabled}
+            onChangeRate={audio.setRate}
+            onToggleLoop={audio.toggleLoop}
+            speechStatus={audio.speechStatus}
+            onPlay={() => audio.synthesizeAndPlay()}
+            onPauseResume={audio.handlePauseResume}
+            onStop={audio.stopSpeech}
+          />
+        )}
+
         {view === 'builder' && (
-          <div className="space-y-5">
+          <div className="space-y-5 pb-20">
             {/* Active ATIS summary header */}
-            <div className="pb-4 border-b border-[#1f2a37]">
+            <div className="pb-4 border-b border-[#1f2a37] flex flex-col md:flex-row md:items-center md:justify-between gap-3">
               <div className="min-w-0">
                 <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-white font-mono">
                   {autoHeader}
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-400 mt-0.5 font-mono tabular-nums">
-                  {activeAirport?.spokenName} · {activeAirport?.freq} · RWY {activeRunway} ·{' '}
-                  {(form.obsTime || '0000').padStart(4, '0').slice(0, 4)}Z
+                  {metaSummary}
                 </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {SCENARIO_PRESETS.map((sc) => (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() => handleLoadPreset(sc.preset, sc.label)}
+                    className="px-2.5 py-1.5 rounded-md bg-[#111820] hover:bg-slate-800 border border-[#253242] text-[11px] font-mono text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {sc.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* 2-Column Studio Grid */}
+            {/* Live GRF & MET validation alerts */}
+            {validationIssues.length > 0 && (
+              <div
+                className="rounded-xl bg-amber-500/10 border border-amber-500/35 p-3.5 space-y-1.5"
+                role="alert"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-amber-300 font-mono uppercase">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  {validationIssues.length}{' '}
+                  {validationIssues.length === 1 ? 'advisory' : 'advisories'} detected
+                </div>
+                <ul className="space-y-0.5 text-xs text-amber-100/90 list-disc list-inside">
+                  {validationIssues.map((issue) => (
+                    <li key={issue.id}>{issue.message}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Full-Width 2-Column Builder Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* LEFT COLUMN: Structured ATIS & GRF Parameters */}
+              {/* LEFT COLUMN: Station & Runway Condition */}
               <section className="lg:col-span-7 space-y-5">
                 {/* 1. Station, Mode, Letter, Time & Runway */}
                 <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 space-y-5">
@@ -742,13 +1083,13 @@ export default function App() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                    <div className="md:col-span-7 min-w-0">
                       <label
                         htmlFor="airportSelect"
                         className="block text-xs font-medium text-slate-300 mb-1.5"
                       >
-                        Aerodrome (ICAO)
+                        Aerodrome (A–Z · {airportList.length})
                       </label>
                       <select
                         id="airportSelect"
@@ -764,7 +1105,7 @@ export default function App() {
                       </select>
                     </div>
 
-                    <div>
+                    <div className="md:col-span-5">
                       <span className="block text-xs font-medium text-slate-300 mb-1.5">
                         ATIS mode
                       </span>
@@ -788,14 +1129,25 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-[#1f2a37]">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#1f2a37]">
                     <div>
-                      <label
-                        htmlFor="infoLetter"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
-                      >
-                        Information designator
-                      </label>
+                      <div className="flex items-center justify-between mb-1.5 gap-2">
+                        <label
+                          htmlFor="infoLetter"
+                          className="text-xs font-medium text-slate-300"
+                        >
+                          Info designator
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleCycleInfoLetter}
+                          className="text-[11px] font-medium text-sky-400 hover:text-sky-300 inline-flex items-center gap-1 whitespace-nowrap"
+                          title="Advance to next NATO letter and update UTC time"
+                        >
+                          <SkipForward className="w-3 h-3" />
+                          +1 Letter
+                        </button>
+                      </div>
                       <select
                         id="infoLetter"
                         value={form.infoLetter}
@@ -848,17 +1200,41 @@ export default function App() {
                       </div>
                     </div>
 
+                    <div>
+                      <label
+                        htmlFor="approachType"
+                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                      >
+                        {form.opMode === 'ARR' ? 'Approach type' : 'Approach (ARR only)'}
+                      </label>
+                      <select
+                        id="approachType"
+                        disabled={form.opMode === 'DEP'}
+                        value={form.approachType ?? 'ILS'}
+                        onChange={(e) =>
+                          updateForm({ approachType: e.target.value as ApproachType })
+                        }
+                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2.5 text-sm font-mono focus:border-sky-400 disabled:opacity-40"
+                      >
+                        {APPROACH_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
 
-                  {/* Single airport-specific active runway selector */}
+                  {/* Active runway selector — strictly scoped to selected airport */}
                   <div className="space-y-2.5 pt-4 border-t border-[#1f2a37]">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-300">
-                        Runway in use
+                        Runway in use ({activeAirport?.icao})
                       </span>
                       <span className="text-[11px] font-mono tabular-nums text-slate-400 whitespace-nowrap">
-                        {activeAirport?.icao} · {activeAirportRunways.length}{' '}
-                        {activeAirportRunways.length === 1 ? 'runway' : 'runways'}
+                        {activeAirportRunways.length}{' '}
+                        {activeAirportRunways.length === 1 ? 'runway' : 'runways'} ·{' '}
+                        {activeAirport?.spokenName} only
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -866,7 +1242,7 @@ export default function App() {
                         const isSelected = rwy === activeRunway;
                         return (
                           <button
-                            key={rwy}
+                            key={`${activeAirport?.icao}-${rwy}`}
                             type="button"
                             onClick={() => updateForm({ runway: rwy })}
                             aria-pressed={isSelected}
@@ -881,6 +1257,127 @@ export default function App() {
                         );
                       })}
                     </div>
+                  </div>
+
+                  {/* Live METAR fetch + Raw METAR paste */}
+                  <div className="space-y-2.5 pt-4 border-t border-[#1f2a37]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="metarIcaoInput"
+                        className="text-xs font-medium text-slate-300"
+                      >
+                        Live METAR auto-fill (ICAO)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowRawPaste((p) => !p)}
+                        className="text-[11px] font-mono text-sky-400 hover:text-sky-300"
+                      >
+                        {showRawPaste ? 'Hide raw paste' : 'Paste raw METAR'}
+                      </button>
+                    </div>
+                    <form
+                      className="flex flex-wrap items-stretch gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleFetchMetar();
+                      }}
+                    >
+                      <input
+                        id="metarIcaoInput"
+                        type="text"
+                        maxLength={4}
+                        value={metarIcaoInput}
+                        onChange={(e) => {
+                          setMetarIcaoInput(
+                            e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4)
+                          );
+                          if (metarError) setMetarError(null);
+                        }}
+                        placeholder="VOHS"
+                        className="w-28 rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono uppercase tracking-wider focus:border-sky-400"
+                      />
+                      <button
+                        type="submit"
+                        disabled={metarLoading}
+                        className="px-3.5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        {metarLoading ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            Fetching...
+                          </>
+                        ) : (
+                          <>
+                            <CloudDownload className="w-3.5 h-3.5" />
+                            Fetch METAR
+                          </>
+                        )}
+                      </button>
+                      {metarIcaoInput !== form.icao && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMetarIcaoInput(form.icao);
+                            setMetarError(null);
+                          }}
+                          className="px-2.5 py-2 rounded-lg bg-[#0b1117] border border-[#253242] text-xs font-mono text-slate-400 hover:text-slate-200 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          Use {form.icao}
+                        </button>
+                      )}
+                    </form>
+
+                    {showRawPaste && (
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={rawMetarPaste}
+                          onChange={(e) => setRawMetarPaste(e.target.value)}
+                          placeholder="VIDP 190340Z 27007KT 0800 R29R/0550 FG VV002 10/09 Q1017 NOSIG"
+                          aria-label="Paste raw METAR or SPECI string"
+                          className="flex-1 rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-xs font-mono uppercase focus:border-sky-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleParseRawMetar}
+                          className="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0"
+                        >
+                          Parse &amp; Apply
+                        </button>
+                      </div>
+                    )}
+
+                    {metarError && (
+                      <p className="text-xs text-rose-300" role="alert">
+                        {metarError}
+                      </p>
+                    )}
+
+                    {lastLiveMetar && (
+                      <div className="rounded-lg bg-[#0b1117] border border-sky-500/30 p-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-mono text-sky-300 font-semibold">
+                            METAR {lastLiveMetar.icao}
+                            {lastLiveMetar.obsTimeHHMM ? ` · ${lastLiveMetar.obsTimeHHMM}Z` : ''}
+                            {lastLiveMetar.isVariableWind ? ' · VRB WIND' : ''}
+                            {lastLiveMetar.gustKt ? ` · GUST ${lastLiveMetar.gustKt}KT` : ''}
+                            {lastLiveMetar.cached ? ' · CACHED' : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setLastLiveMetar(null)}
+                            aria-label="Dismiss raw METAR readout"
+                            className="p-0.5 rounded text-slate-400 hover:text-white transition-colors"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <p className="text-[11px] font-mono text-slate-300 break-words leading-relaxed">
+                          {lastLiveMetar.rawOb}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -933,10 +1430,8 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Visual 3-zone runway summary strip */}
                   <RunwayConditionStrip runway={activeRunway} thirds={form.thirds} />
 
-                  {/* Per-third dropdown columns separated by hairlines (no nested bordered boxes) */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-0 md:divide-x divide-[#1f2a37] pt-4 border-t border-[#1f2a37]">
                     {form.thirds.map((third, i) => {
                       const idx = i as 0 | 1 | 2;
@@ -945,11 +1440,7 @@ export default function App() {
                         <div
                           key={THIRD_LABELS[idx].title}
                           className={`space-y-3 ${
-                            idx === 0
-                              ? 'md:pr-4'
-                              : idx === 1
-                              ? 'md:px-4'
-                              : 'md:pl-4'
+                            idx === 0 ? 'md:pr-4' : idx === 1 ? 'md:px-4' : 'md:pl-4'
                           }`}
                         >
                           <div className="flex items-baseline justify-between">
@@ -979,9 +1470,7 @@ export default function App() {
                             <select
                               id={`t${idx + 1}Code`}
                               value={third.code}
-                              onChange={(e) =>
-                                handleUpdateThird(idx, { code: e.target.value })
-                              }
+                              onChange={(e) => handleUpdateThird(idx, { code: e.target.value })}
                               onKeyDown={(e) => {
                                 if (
                                   !e.ctrlKey &&
@@ -1016,9 +1505,7 @@ export default function App() {
                             <select
                               id={`t${idx + 1}Cov`}
                               value={third.cov}
-                              onChange={(e) =>
-                                handleUpdateThird(idx, { cov: e.target.value })
-                              }
+                              onChange={(e) => handleUpdateThird(idx, { cov: e.target.value })}
                               className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-2.5 py-2 text-xs font-mono focus:border-sky-400"
                             >
                               {COV_OPTIONS.map((cov) => (
@@ -1039,9 +1526,7 @@ export default function App() {
                             <select
                               id={`t${idx + 1}Contam`}
                               value={third.contam}
-                              onChange={(e) =>
-                                handleUpdateThird(idx, { contam: e.target.value })
-                              }
+                              onChange={(e) => handleUpdateThird(idx, { contam: e.target.value })}
                               className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-2.5 py-2 text-xs focus:border-sky-400"
                             >
                               {CONTAM_OPTIONS.map((ct) => (
@@ -1066,9 +1551,7 @@ export default function App() {
                               max={99}
                               disabled={!depthAllowed}
                               value={third.depth}
-                              onChange={(e) =>
-                                handleUpdateThird(idx, { depth: e.target.value })
-                              }
+                              onChange={(e) => handleUpdateThird(idx, { depth: e.target.value })}
                               placeholder={depthAllowed ? '04' : '—'}
                               className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-2.5 py-2 text-xs font-mono tabular-nums focus:border-sky-400 disabled:opacity-40 disabled:cursor-not-allowed"
                             />
@@ -1078,14 +1561,28 @@ export default function App() {
                     })}
                   </div>
                 </div>
+              </section>
 
+              {/* RIGHT COLUMN: Wind, Visibility & MET */}
+              <section className="lg:col-span-5 space-y-5">
                 {/* 3. Wind & Visibility */}
                 <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 space-y-5">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-white font-mono">
-                    03. Surface wind &amp; visibility
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-white font-mono">
+                      03. Surface wind &amp; visibility
+                    </h2>
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(form.windVariable)}
+                        onChange={(e) => updateForm({ windVariable: e.target.checked })}
+                        className="rounded border-[#253242] accent-sky-500"
+                      />
+                      VRB wind
+                    </label>
+                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                     {/* Wind direction */}
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
@@ -1093,7 +1590,7 @@ export default function App() {
                           htmlFor="windDirNum"
                           className="text-xs font-medium text-slate-300"
                         >
-                          Wind direction (MAG)
+                          Direction (MAG)
                         </label>
                         <div className="flex items-center gap-1">
                           <input
@@ -1102,13 +1599,14 @@ export default function App() {
                             min={0}
                             max={360}
                             step={10}
+                            disabled={Boolean(form.windVariable)}
                             value={form.windDir}
                             onChange={(e) =>
                               updateForm({
                                 windDir: Math.max(0, Math.min(360, Number(e.target.value) || 0)),
                               })
                             }
-                            className="w-16 rounded-md bg-[#0b1117] border border-[#253242] text-sky-300 text-center px-1.5 py-1 text-xs font-mono tabular-nums font-semibold"
+                            className="w-16 rounded-md bg-[#0b1117] border border-[#253242] text-sky-300 text-center px-1.5 py-1 text-xs font-mono tabular-nums font-semibold disabled:opacity-40"
                           />
                           <span className="text-xs font-mono text-slate-400">°</span>
                         </div>
@@ -1118,18 +1616,12 @@ export default function App() {
                         min={0}
                         max={360}
                         step={10}
+                        disabled={Boolean(form.windVariable)}
                         aria-label="Wind direction slider"
                         value={form.windDir}
                         onChange={(e) => updateForm({ windDir: Number(e.target.value) })}
-                        className="w-full range-sky"
+                        className="w-full range-sky disabled:opacity-40"
                       />
-                      <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-500">
-                        <span>000°</span>
-                        <span>090°</span>
-                        <span>180°</span>
-                        <span>270°</span>
-                        <span>360°</span>
-                      </div>
                     </div>
 
                     {/* Wind speed */}
@@ -1139,19 +1631,19 @@ export default function App() {
                           htmlFor="windSpdNum"
                           className="text-xs font-medium text-slate-300"
                         >
-                          Wind speed (KT)
+                          Speed (KT)
                         </label>
                         <div className="flex items-center gap-1">
                           <input
                             id="windSpdNum"
                             type="number"
                             min={0}
-                            max={40}
+                            max={80}
                             step={1}
                             value={form.windSpeed}
                             onChange={(e) =>
                               updateForm({
-                                windSpeed: Math.max(0, Math.min(40, Number(e.target.value) || 0)),
+                                windSpeed: Math.max(0, Math.min(80, Number(e.target.value) || 0)),
                               })
                             }
                             className="w-16 rounded-md bg-[#0b1117] border border-[#253242] text-emerald-300 text-center px-1.5 py-1 text-xs font-mono tabular-nums font-semibold"
@@ -1162,74 +1654,108 @@ export default function App() {
                       <input
                         type="range"
                         min={0}
-                        max={40}
+                        max={80}
                         step={1}
                         aria-label="Wind speed slider"
                         value={form.windSpeed}
                         onChange={(e) => updateForm({ windSpeed: Number(e.target.value) })}
                         className="w-full range-emerald"
                       />
-                      <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-500">
-                        <span>0 KT</span>
-                        <span>10</span>
-                        <span>20</span>
-                        <span>30</span>
-                        <span>40 KT</span>
+                    </div>
+
+                    {/* Wind gust */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label
+                          htmlFor="windGustNum"
+                          className="text-xs font-medium text-slate-300"
+                        >
+                          Gust (opt.)
+                        </label>
+                        <span className="text-[11px] font-mono text-slate-500">KT</span>
                       </div>
+                      <input
+                        id="windGustNum"
+                        type="number"
+                        min={1}
+                        max={120}
+                        value={form.windGust ?? ''}
+                        onChange={(e) => updateForm({ windGust: e.target.value })}
+                        placeholder="e.g. 22"
+                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-1.5 text-xs font-mono tabular-nums focus:border-sky-400"
+                      />
                     </div>
                   </div>
 
-                  {/* Live Wind vs Runway Compass */}
                   <WindRunwayCompass
                     runway={activeRunway}
                     windDir={form.windDir}
                     windSpeed={form.windSpeed}
+                    windGust={form.windGust}
+                    windVariable={form.windVariable}
                   />
 
-                  {/* Visibility */}
-                  <div className="space-y-2 pt-4 border-t border-[#1f2a37]">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label
-                        htmlFor="visKmNum"
-                        className="text-xs font-medium text-slate-300"
-                      >
-                        Prevailing visibility
-                      </label>
-                      <div className="flex items-center gap-2 font-mono tabular-nums text-xs">
-                        <input
-                          id="visKmNum"
-                          type="number"
-                          min={0}
-                          max={25}
-                          step={0.1}
-                          value={form.visKm}
-                          onChange={(e) =>
-                            updateForm({
-                              visKm: Math.max(0, Math.min(25, Number(e.target.value) || 0)),
-                            })
-                          }
-                          className="w-16 rounded-md bg-[#0b1117] border border-[#253242] text-slate-100 text-center px-1.5 py-1 font-semibold"
-                        />
-                        <span className="text-slate-400">km =</span>
-                        <span className="text-amber-300 font-semibold">{visMeters}M</span>
+                  {/* Visibility & RVR */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#1f2a37] items-end">
+                    <div className="sm:col-span-2 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label
+                          htmlFor="visKmNum"
+                          className="text-xs font-medium text-slate-300"
+                        >
+                          Prevailing visibility
+                        </label>
+                        <div className="flex items-center gap-2 font-mono tabular-nums text-xs">
+                          <input
+                            id="visKmNum"
+                            type="number"
+                            min={0}
+                            max={25}
+                            step={0.1}
+                            value={form.visKm}
+                            onChange={(e) =>
+                              updateForm({
+                                visKm: Math.max(0, Math.min(25, Number(e.target.value) || 0)),
+                              })
+                            }
+                            className="w-16 rounded-md bg-[#0b1117] border border-[#253242] text-slate-100 text-center px-1.5 py-1 font-semibold"
+                          />
+                          <span className="text-slate-400">km =</span>
+                          <span className="text-amber-300 font-semibold">
+                            {form.visKm >= 10 ? '9999 (10 KM+)' : `${visMeters}M`}
+                          </span>
+                        </div>
                       </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={25}
+                        step={0.1}
+                        aria-label="Visibility slider in kilometers"
+                        value={form.visKm}
+                        onChange={(e) => updateForm({ visKm: Number(e.target.value) })}
+                        className="w-full range-amber"
+                      />
                     </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={25}
-                      step={0.1}
-                      aria-label="Visibility slider in kilometers"
-                      value={form.visKm}
-                      onChange={(e) => updateForm({ visKm: Number(e.target.value) })}
-                      className="w-full range-amber"
-                    />
-                    <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-500">
-                      <span>0M</span>
-                      <span>5000M</span>
-                      <span>10000M</span>
-                      <span>15000M</span>
-                      <span>25000M</span>
+
+                    <div>
+                      <label
+                        htmlFor="rvrMeters"
+                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                      >
+                        RVR (m, opt.)
+                      </label>
+                      <input
+                        id="rvrMeters"
+                        type="number"
+                        min={50}
+                        max={2000}
+                        step={25}
+                        value={form.rvrMeters ?? ''}
+                        onChange={(e) => updateForm({ rvrMeters: e.target.value })}
+                        placeholder="550"
+                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-xs font-mono tabular-nums focus:border-amber-400"
+                      />
                     </div>
                   </div>
                 </div>
@@ -1237,7 +1763,7 @@ export default function App() {
                 {/* 4. Meteorological & Altimeter Parameters */}
                 <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 space-y-4">
                   <h2 className="text-xs font-semibold uppercase tracking-wider text-white font-mono">
-                    04. MET, cloud &amp; altimeter
+                    04. MET, cloud, trend &amp; altimeter
                   </h2>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
@@ -1246,7 +1772,7 @@ export default function App() {
                         htmlFor="transLevel"
                         className="block text-xs font-medium text-slate-300 mb-1.5"
                       >
-                        Transition level (TRL)
+                        Transition level
                       </label>
                       <input
                         id="transLevel"
@@ -1277,16 +1803,24 @@ export default function App() {
 
                     <div className="col-span-2 sm:col-span-3 flex flex-wrap items-center gap-1.5 -mt-1">
                       <span className="text-[11px] text-slate-500 mr-1">MET tokens:</span>
-                      {WX_QUICK_TOKENS.map((tok) => (
-                        <button
-                          key={tok}
-                          type="button"
-                          onClick={() => handleAppendWxToken(tok)}
-                          className="px-2 py-0.5 rounded bg-[#0b1117] hover:bg-slate-800 border border-[#253242] text-[11px] font-mono text-slate-300 hover:text-sky-300 transition-colors"
-                        >
-                          {tok}
-                        </button>
-                      ))}
+                      {WX_QUICK_TOKENS.map((tok) => {
+                        const isActive = activeWxTokens.has(tok);
+                        return (
+                          <button
+                            key={tok}
+                            type="button"
+                            onClick={() => handleAppendWxToken(tok)}
+                            aria-pressed={isActive}
+                            className={`px-2 py-0.5 rounded border text-[11px] font-mono transition-colors ${
+                              isActive
+                                ? 'bg-sky-500/20 border-sky-400/70 text-sky-200 font-semibold'
+                                : 'bg-[#0b1117] hover:bg-slate-800 border-[#253242] text-slate-300 hover:text-sky-300'
+                            }`}
+                          >
+                            {tok}
+                          </button>
+                        );
+                      })}
                     </div>
 
                     <div>
@@ -1325,7 +1859,7 @@ export default function App() {
                       />
                     </div>
 
-                    <div className="col-span-2 sm:col-span-1">
+                    <div>
                       <label
                         htmlFor="qnhHpa"
                         className="block text-xs font-medium text-slate-300 mb-1.5"
@@ -1335,57 +1869,118 @@ export default function App() {
                       <input
                         id="qnhHpa"
                         type="number"
-                        min={900}
-                        max={1060}
+                        min={870}
+                        max={1085}
                         value={form.qnhHpa}
                         onChange={(e) => updateForm({ qnhHpa: e.target.value })}
                         className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono tabular-nums focus:border-sky-400"
                       />
                     </div>
+
+                    <div>
+                      <label
+                        htmlFor="qfeHpa"
+                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                      >
+                        QFE (hPa, opt.)
+                      </label>
+                      <input
+                        id="qfeHpa"
+                        type="number"
+                        min={700}
+                        max={1085}
+                        value={form.qfeHpa ?? ''}
+                        onChange={(e) => updateForm({ qfeHpa: e.target.value })}
+                        placeholder="950"
+                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono tabular-nums focus:border-sky-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="atisTrend"
+                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                      >
+                        Trend
+                      </label>
+                      <select
+                        id="atisTrend"
+                        value={form.trend ?? 'NOSIG'}
+                        onChange={(e) => updateForm({ trend: e.target.value as AtisTrend })}
+                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono focus:border-sky-400"
+                      >
+                        {TREND_OPTIONS.map((t) => (
+                          <option key={t.value} value={t.value}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="col-span-2 sm:col-span-1">
+                      <label
+                        htmlFor="remarks"
+                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                      >
+                        Remarks / NOTAM
+                      </label>
+                      <input
+                        id="remarks"
+                        type="text"
+                        value={form.remarks ?? ''}
+                        onChange={(e) => updateForm({ remarks: e.target.value })}
+                        placeholder="BIRDS IN VCNTY"
+                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono uppercase focus:border-sky-400"
+                      />
+                    </div>
                   </div>
                 </div>
-              </section>
-
-              {/* RIGHT COLUMN: Live Outputs & Broadcast Console */}
-              <section className="lg:col-span-5">
-                <BroadcastConsole
-                  datisText={datisText}
-                  spokenText={spokenText}
-                  isDatisEdited={manualDatis !== null}
-                  isSpokenEdited={manualSpoken !== null}
-                  onChangeDatis={(val) => setManualDatis(val)}
-                  onChangeSpoken={(val) => setManualSpoken(val)}
-                  onResetDatis={() => setManualDatis(null)}
-                  onResetSpoken={() => setManualSpoken(null)}
-                  onCopy={handleCopy}
-                  studioVoice={studioVoice}
-                  onChangeStudioVoice={setStudioVoice}
-                  studioLanguage={studioLanguage}
-                  onChangeStudioLanguage={setStudioLanguage}
-                  synthesisLabel={synthesisLabel}
-                  synthesisProgress={synthesisProgress}
-                  hasGeneratedAudio={lastAudioUrl !== null}
-                  onDownloadAudio={handleDownloadAudio}
-                  audioError={audioError}
-                  onPreviewVoice={handlePreviewVoice}
-                  rate={rate}
-                  loopEnabled={loopEnabled}
-                  onChangeRate={setRate}
-                  onToggleLoop={() => setLoopEnabled((prev) => !prev)}
-                  speechStatus={speechStatus}
-                  onPlay={() => synthesizeAndPlay()}
-                  onPauseResume={handlePauseResume}
-                  onStop={stopSpeech}
-                />
               </section>
             </div>
           </div>
         )}
       </main>
 
+      {/* Compact Sticky Bottom Preview Bar (Builder view only) */}
+      {view === 'builder' && (
+        <div className="fixed bottom-0 inset-x-0 z-30 border-t border-[#1f2a37] bg-[#0b1117]/95 backdrop-blur">
+          <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-3 sm:gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
+                <span className="uppercase tracking-wider">Live D-ATIS</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">{datisText.length} chars</span>
+                {(manualDatis !== null || manualSpoken !== null) && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-amber-300">Edited</span>
+                  </>
+                )}
+              </div>
+              <p className="text-xs font-mono text-sky-300 truncate mt-0.5">
+                {datisText || 'Configure station and weather parameters above.'}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={goToOutput}
+              className="min-h-[40px] px-4 sm:px-5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs sm:text-sm transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              Generate Output
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <AddAirportModal
         open={addModalOpen}
-        onClose={() => setAddModalOpen(false)}
+        editingAirport={editingAirport}
+        onClose={() => {
+          setAddModalOpen(false);
+          setEditingAirport(null);
+        }}
         onSave={handleSaveAirport}
       />
 

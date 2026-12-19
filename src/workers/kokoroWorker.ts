@@ -16,16 +16,22 @@ interface LoadProgressEvent {
   file?: string;
 }
 
-interface WorkerRequest {
-  id: number;
-  type: 'synthesize';
-  text: string;
-  voice: string;
-  speed: number;
-}
+type WorkerRequest =
+  | {
+      id: number;
+      type: 'synthesize';
+      text: string;
+      voice: string;
+      speed: number;
+    }
+  | {
+      id: number;
+      type: 'cancel';
+    };
 
 let ttsPromise: Promise<KokoroTTS> | null = null;
 let loaded = false;
+const cancelledIds = new Set<number>();
 
 function encodeWavBuffer(samples: Float32Array, sampleRate: number): ArrayBuffer {
   const numChannels = 1;
@@ -41,20 +47,17 @@ function encodeWavBuffer(samples: Float32Array, sampleRate: number): ArrayBuffer
     }
   };
 
-  // RIFF identifier
   writeString(0, 'RIFF');
   view.setUint32(4, 36 + dataByteLength, true);
   writeString(8, 'WAVE');
-  // fmt chunk
   writeString(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM chunk size
-  view.setUint16(20, 1, true); // PCM format
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
   view.setUint16(22, numChannels, true);
   view.setUint32(24, sampleRate, true);
   view.setUint32(28, sampleRate * numChannels * bytesPerSample, true);
   view.setUint16(32, numChannels * bytesPerSample, true);
   view.setUint16(34, bitsPerSample, true);
-  // data chunk
   writeString(36, 'data');
   view.setUint32(40, dataByteLength, true);
 
@@ -83,7 +86,7 @@ function concatWaveformsWithPause(chunks: Float32Array[], pauseSamples: number):
     output.set(chunk, cursor);
     cursor += chunk.length;
     if (index < chunks.length - 1) {
-      cursor += pauseSamples; // already zero-filled for clean radio pause
+      cursor += pauseSamples;
     }
   });
 
@@ -125,22 +128,26 @@ async function getOrLoadTts(requestId: number): Promise<KokoroTTS> {
 
           if (pct !== lastPercent) {
             lastPercent = pct;
+            if (!cancelledIds.has(requestId)) {
+              self.postMessage({
+                id: requestId,
+                type: 'progress',
+                phase: 'downloading',
+                progress: pct,
+                message: `DOWNLOADING VOICE MODEL · ${pct}%`,
+              });
+            }
+          }
+        } else if (info.status === 'ready') {
+          if (!cancelledIds.has(requestId)) {
             self.postMessage({
               id: requestId,
               type: 'progress',
-              phase: 'downloading',
-              progress: pct,
-              message: `DOWNLOADING VOICE MODEL · ${pct}%`,
+              phase: 'ready',
+              progress: 100,
+              message: 'VOICE MODEL READY',
             });
           }
-        } else if (info.status === 'ready') {
-          self.postMessage({
-            id: requestId,
-            type: 'progress',
-            phase: 'ready',
-            progress: 100,
-            message: 'VOICE MODEL READY',
-          });
         }
       },
     })
@@ -159,7 +166,22 @@ async function getOrLoadTts(requestId: number): Promise<KokoroTTS> {
 
 self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
-  if (!msg || msg.type !== 'synthesize') return;
+  if (!msg) return;
+
+  if (msg.type === 'cancel') {
+    cancelledIds.add(msg.id);
+    if (cancelledIds.size > 128) {
+      const oldest = cancelledIds.values().next().value;
+      if (typeof oldest === 'number') cancelledIds.delete(oldest);
+    }
+    return;
+  }
+
+  if (msg.type !== 'synthesize') return;
+  if (cancelledIds.has(msg.id)) {
+    cancelledIds.delete(msg.id);
+    return;
+  }
 
   try {
     if (!loaded) {
@@ -173,6 +195,10 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
     }
 
     const tts = await getOrLoadTts(msg.id);
+    if (cancelledIds.has(msg.id)) {
+      cancelledIds.delete(msg.id);
+      return;
+    }
 
     self.postMessage({
       id: msg.id,
@@ -182,7 +208,6 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       message: 'SYNTHESISING RTF AUDIO...',
     });
 
-    // Split text into clean sentences so long ATIS scripts never exceed 510-phoneme limit
     const splitter = new TextSplitterStream();
     splitter.push(msg.text);
     splitter.close();
@@ -191,6 +216,11 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
 
     const audioChunks: Float32Array[] = [];
     for (let i = 0; i < segments.length; i += 1) {
+      if (cancelledIds.has(msg.id)) {
+        cancelledIds.delete(msg.id);
+        return;
+      }
+
       const segment = segments[i];
       if (segments.length > 1) {
         self.postMessage({
@@ -205,6 +235,10 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         voice: msg.voice as KokoroVoiceId,
         speed: msg.speed,
       });
+      if (cancelledIds.has(msg.id)) {
+        cancelledIds.delete(msg.id);
+        return;
+      }
       if (raw?.audio?.length) {
         audioChunks.push(
           raw.audio instanceof Float32Array
@@ -212,6 +246,11 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
             : new Float32Array(raw.audio)
         );
       }
+    }
+
+    if (cancelledIds.has(msg.id)) {
+      cancelledIds.delete(msg.id);
+      return;
     }
 
     if (audioChunks.length === 0) {
@@ -230,6 +269,10 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       { transfer: [wavBuffer] }
     );
   } catch (err: unknown) {
+    if (cancelledIds.has(msg.id)) {
+      cancelledIds.delete(msg.id);
+      return;
+    }
     const message =
       err instanceof Error
         ? err.message

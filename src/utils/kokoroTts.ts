@@ -87,6 +87,7 @@ export function synthesizeWithKokoro(options: {
 
     const handleAbort = () => {
       pendingJobs.delete(id);
+      worker.postMessage({ id, type: 'cancel' });
       reject(new DOMException('Synthesis aborted', 'AbortError'));
     };
 

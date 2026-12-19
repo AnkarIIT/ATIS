@@ -4,17 +4,44 @@ import type { Airport } from '../types/atis';
 
 interface AddAirportModalProps {
   open: boolean;
+  editingAirport?: Airport | null;
   onClose: () => void;
-  onSave: (airport: Airport) => void;
+  onSave: (airport: Airport, originalIcao?: string) => void;
 }
 
-export function AddAirportModal({ open, onClose, onSave }: AddAirportModalProps) {
+const RUNWAY_REGEX = /^(0[1-9]|[12][0-9]|3[0-6])[LRC]?$/;
+
+export function AddAirportModal({
+  open,
+  editingAirport = null,
+  onClose,
+  onSave,
+}: AddAirportModalProps) {
   const [icao, setIcao] = useState('');
   const [freq, setFreq] = useState('');
   const [spokenName, setSpokenName] = useState('');
   const [airportTitle, setAirportTitle] = useState('');
   const [runwaysInput, setRunwaysInput] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    if (editingAirport) {
+      setIcao(editingAirport.icao);
+      setFreq(editingAirport.freq.replace(/\s*MHZ$/i, '').trim());
+      setSpokenName(editingAirport.spokenName);
+      const parts = editingAirport.displayName.split('—');
+      setAirportTitle(parts.length > 1 ? parts.slice(1).join('—').trim() : '');
+      setRunwaysInput(editingAirport.runways.join(', '));
+    } else {
+      setIcao('');
+      setFreq('');
+      setSpokenName('');
+      setAirportTitle('');
+      setRunwaysInput('');
+    }
+    setError('');
+  }, [open, editingAirport]);
 
   useEffect(() => {
     if (!open) return;
@@ -31,41 +58,51 @@ export function AddAirportModal({ open, onClose, onSave }: AddAirportModalProps)
     e.preventDefault();
     const cleanIcao = icao.trim().toUpperCase();
     const cleanName = spokenName.trim();
-    const cleanFreq = freq.trim() || '126.000';
+    const rawFreq = freq.trim().replace(/\s*MHZ$/i, '') || '126.400';
     const rwys = runwaysInput
       .split(',')
       .map((r) => r.trim().toUpperCase())
       .filter(Boolean);
 
-    if (cleanIcao.length < 3) {
-      setError('Enter a valid 3 to 4 character ICAO indicator.');
+    if (!/^[A-Z][A-Z0-9]{3}$/.test(cleanIcao)) {
+      setError('Enter a valid 4-character ICAO indicator (e.g. VABB, VOHS).');
       return;
     }
     if (!cleanName) {
-      setError('Enter the aerodrome callsign / spoken name.');
+      setError('Enter the aerodrome callsign / city name.');
+      return;
+    }
+    const freqNum = Number(rawFreq);
+    if (!/^\d{3}(?:\.\d{1,3})?$/.test(rawFreq) || Number.isNaN(freqNum) || freqNum < 108 || freqNum > 137) {
+      setError('Enter a valid VHF/VOR ATIS frequency between 108.000 and 137.000 MHz.');
       return;
     }
     if (rwys.length === 0) {
-      setError('Enter at least one runway designator (comma-separated).');
+      setError('Enter at least one runway designator (comma-separated, e.g. 09R, 27L).');
+      return;
+    }
+    const invalidRwy = rwys.find((r) => !RUNWAY_REGEX.test(r));
+    if (invalidRwy) {
+      setError(
+        `Invalid runway designator "${invalidRwy}". Use 01–36 with optional L, R, or C (e.g. 09, 27L).`
+      );
       return;
     }
 
+    const formattedFreq = `${freqNum.toFixed(3)} MHz`;
     const displaySuffix = airportTitle.trim() ? ` — ${airportTitle.trim()}` : '';
-    onSave({
-      icao: cleanIcao,
-      displayName: `${cleanName} (${cleanIcao})${displaySuffix}`,
-      spokenName: cleanName,
-      freq: cleanFreq.toUpperCase().includes('MHZ') ? cleanFreq : `${cleanFreq} MHz`,
-      runways: Array.from(new Set(rwys)),
-      isCustom: true,
-    });
+    onSave(
+      {
+        icao: cleanIcao,
+        displayName: `${cleanName} (${cleanIcao})${displaySuffix}`,
+        spokenName: cleanName,
+        freq: formattedFreq,
+        runways: Array.from(new Set(rwys)),
+        isCustom: true,
+      },
+      editingAirport?.icao
+    );
 
-    setIcao('');
-    setFreq('');
-    setSpokenName('');
-    setAirportTitle('');
-    setRunwaysInput('');
-    setError('');
     onClose();
   };
 
@@ -82,8 +119,11 @@ export function AddAirportModal({ open, onClose, onSave }: AddAirportModalProps)
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-5">
-          <h2 id="add-airport-title" className="text-sm font-semibold uppercase tracking-wider text-white font-mono">
-            Add aerodrome station
+          <h2
+            id="add-airport-title"
+            className="text-sm font-semibold uppercase tracking-wider text-white font-mono"
+          >
+            {editingAirport ? `Edit station · ${editingAirport.icao}` : 'Add aerodrome station'}
           </h2>
           <button
             type="button"
@@ -107,7 +147,7 @@ export function AddAirportModal({ open, onClose, onSave }: AddAirportModalProps)
                 maxLength={4}
                 value={icao}
                 onChange={(e) => {
-                  setIcao(e.target.value);
+                  setIcao(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
                   setError('');
                 }}
                 placeholder="VABB"
@@ -124,7 +164,10 @@ export function AddAirportModal({ open, onClose, onSave }: AddAirportModalProps)
                 id="newFreq"
                 type="text"
                 value={freq}
-                onChange={(e) => setFreq(e.target.value)}
+                onChange={(e) => {
+                  setFreq(e.target.value);
+                  setError('');
+                }}
                 placeholder="126.400"
                 className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono tabular-nums focus:border-sky-400"
               />
@@ -133,7 +176,7 @@ export function AddAirportModal({ open, onClose, onSave }: AddAirportModalProps)
 
           <div>
             <label htmlFor="newName" className="block text-xs font-medium text-slate-300 mb-1.5">
-              Callsign / aerodrome name
+              Callsign / city name
             </label>
             <input
               id="newName"
@@ -143,7 +186,7 @@ export function AddAirportModal({ open, onClose, onSave }: AddAirportModalProps)
                 setSpokenName(e.target.value);
                 setError('');
               }}
-              placeholder="Mumbai"
+              placeholder="Dehradun"
               className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm focus:border-sky-400"
             />
           </div>
@@ -157,7 +200,7 @@ export function AddAirportModal({ open, onClose, onSave }: AddAirportModalProps)
               type="text"
               value={airportTitle}
               onChange={(e) => setAirportTitle(e.target.value)}
-              placeholder="Chhatrapati Shivaji Maharaj Intl"
+              placeholder="Jolly Grant Airport"
               className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm focus:border-sky-400"
             />
           </div>
@@ -174,7 +217,7 @@ export function AddAirportModal({ open, onClose, onSave }: AddAirportModalProps)
                 setRunwaysInput(e.target.value);
                 setError('');
               }}
-              placeholder="09, 27, 14, 32"
+              placeholder="08, 26"
               className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono uppercase focus:border-sky-400"
             />
           </div>
@@ -197,7 +240,7 @@ export function AddAirportModal({ open, onClose, onSave }: AddAirportModalProps)
               type="submit"
               className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-sm font-semibold text-slate-950 transition-colors whitespace-nowrap shrink-0"
             >
-              Save station
+              {editingAirport ? 'Update station' : 'Save station'}
             </button>
           </div>
         </form>

@@ -11,11 +11,13 @@
     color: #e2e8f0;
     font-family: var(--font-sans);
     color-scheme: dark;
+    overflow-x: clip;
   }
 
   body {
     background-color: #0b1117;
     margin: 0;
+    overflow-x: clip;
   }
 
   /* Custom subtle dark scrollbar */
@@ -100,6 +102,14 @@
 
 .range-amber {
   --range-thumb: #f59e0b;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @keyframes eq-bar {

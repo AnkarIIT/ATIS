@@ -1,6 +1,6 @@
 {
-  "name": "Remix Aviation ATIS \u0026 GRF Studio",
-  "description": "ICAO radiotelephony D-ATIS builder, runway condition reporter, and offline Web Speech text-to-speech broadcast console.",
+  "name": "ATIS",
+  "description": "ICAO radiotelephony D-ATIS builder, GRF runway condition reporter, live METAR auto-fill, printable PDF summary export, batch ARR/DEP audio export, history log, and Kokoro-82M voice console.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

@@ -1,0 +1,208 @@
+import JSZip from 'jszip';
+
+interface ParsedWav {
+  numChannels: number;
+  sampleRate: number;
+  bitsPerSample: number;
+  pcmData: Uint8Array;
+}
+
+function parseWavBuffer(buffer: ArrayBuffer): ParsedWav {
+  const view = new DataView(buffer);
+  if (buffer.byteLength < 44) {
+    throw new Error('Invalid WAV audio buffer.');
+  }
+
+  const readFourCC = (offset: number) =>
+    String.fromCharCode(
+      view.getUint8(offset),
+      view.getUint8(offset + 1),
+      view.getUint8(offset + 2),
+      view.getUint8(offset + 3)
+    );
+
+  if (readFourCC(0) !== 'RIFF' || readFourCC(8) !== 'WAVE') {
+    throw new Error('Unsupported WAV header format.');
+  }
+
+  let numChannels = 1;
+  let sampleRate = 24000;
+  let bitsPerSample = 16;
+  let pcmData: Uint8Array | null = null;
+
+  let offset = 12;
+  while (offset + 8 <= buffer.byteLength) {
+    const chunkId = readFourCC(offset);
+    const chunkSize = view.getUint32(offset + 4, true);
+    const dataStart = offset + 8;
+
+    if (chunkId === 'fmt ' && dataStart + 16 <= buffer.byteLength) {
+      numChannels = view.getUint16(dataStart + 2, true);
+      sampleRate = view.getUint32(dataStart + 4, true);
+      bitsPerSample = view.getUint16(dataStart + 14, true);
+    } else if (chunkId === 'data') {
+      const end = Math.min(dataStart + chunkSize, buffer.byteLength);
+      pcmData = new Uint8Array(buffer.slice(dataStart, end));
+      break;
+    }
+
+    offset = dataStart + chunkSize + (chunkSize % 2);
+  }
+
+  if (!pcmData) {
+    throw new Error('WAV data chunk not found.');
+  }
+
+  return { numChannels, sampleRate, bitsPerSample, pcmData };
+}
+
+function encodeCombinedWav(
+  chunks: Uint8Array[],
+  sampleRate: number,
+  numChannels: number,
+  bitsPerSample: number
+): Blob {
+  const bytesPerSample = Math.max(1, bitsPerSample / 8);
+  const blockAlign = numChannels * bytesPerSample;
+  const byteRate = sampleRate * blockAlign;
+  const dataLength = chunks.reduce((sum, c) => sum + c.byteLength, 0);
+
+  const out = new ArrayBuffer(44 + dataLength);
+  const view = new DataView(out);
+  const bytes = new Uint8Array(out);
+
+  const writeStr = (pos: number, s: string) => {
+    for (let i = 0; i < s.length; i += 1) {
+      view.setUint8(pos + i, s.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataLength, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataLength, true);
+
+  let writeOffset = 44;
+  for (const chunk of chunks) {
+    bytes.set(chunk, writeOffset);
+    writeOffset += chunk.byteLength;
+  }
+
+  return new Blob([out], { type: 'audio/wav' });
+}
+
+export async function combineWavBlobs(
+  blobs: Blob[],
+  gapSeconds = 2.0
+): Promise<{ blob: Blob; durationSec: number }> {
+  if (blobs.length === 0) {
+    throw new Error('No WAV recordings provided.');
+  }
+
+  const parsed: ParsedWav[] = [];
+  for (const b of blobs) {
+    parsed.push(parseWavBuffer(await b.arrayBuffer()));
+  }
+
+  const { sampleRate, numChannels, bitsPerSample } = parsed[0];
+  const bytesPerSample = Math.max(1, bitsPerSample / 8);
+  const blockAlign = numChannels * bytesPerSample;
+  const gapFrames = Math.max(0, Math.round(sampleRate * gapSeconds));
+  const gapBytes = new Uint8Array(gapFrames * blockAlign);
+
+  const chunks: Uint8Array[] = [];
+  parsed.forEach((wav, idx) => {
+    if (idx > 0 && gapBytes.byteLength > 0) {
+      chunks.push(gapBytes);
+    }
+    chunks.push(wav.pcmData);
+  });
+
+  const combinedBlob = encodeCombinedWav(chunks, sampleRate, numChannels, bitsPerSample);
+  const totalBytes = chunks.reduce((sum, c) => sum + c.byteLength, 0);
+  const durationSec = totalBytes / (sampleRate * blockAlign);
+
+  return { blob: combinedBlob, durationSec };
+}
+
+export function measureWavDurationSec(blob: Blob): Promise<number> {
+  return blob
+    .arrayBuffer()
+    .then((buf) => {
+      const wav = parseWavBuffer(buf);
+      const bytesPerSample = Math.max(1, wav.bitsPerSample / 8);
+      const byteRate = wav.sampleRate * wav.numChannels * bytesPerSample;
+      return byteRate > 0 ? wav.pcmData.byteLength / byteRate : 0;
+    })
+    .catch(() => 0);
+}
+
+export async function createAtisBatchZip(options: {
+  icao: string;
+  infoLetter: string;
+  obsTime: string;
+  arrWav: Blob;
+  depWav: Blob;
+  arrDatis: string;
+  depDatis: string;
+  arrSpoken: string;
+  depSpoken: string;
+}): Promise<Blob> {
+  const {
+    icao,
+    infoLetter,
+    obsTime,
+    arrWav,
+    depWav,
+    arrDatis,
+    depDatis,
+    arrSpoken,
+    depSpoken,
+  } = options;
+
+  const base = `${icao}_INFO_${infoLetter}_${obsTime}Z`;
+  const zip = new JSZip();
+
+  zip.file(`${icao}_ARR_INFO_${infoLetter}_${obsTime}Z.wav`, arrWav);
+  zip.file(`${icao}_DEP_INFO_${infoLetter}_${obsTime}Z.wav`, depWav);
+  zip.file(`${icao}_ARR_INFO_${infoLetter}_${obsTime}Z_DATIS.txt`, arrDatis);
+  zip.file(`${icao}_DEP_INFO_${infoLetter}_${obsTime}Z_DATIS.txt`, depDatis);
+  zip.file(`${icao}_ARR_INFO_${infoLetter}_${obsTime}Z_SCRIPT.txt`, arrSpoken);
+  zip.file(`${icao}_DEP_INFO_${infoLetter}_${obsTime}Z_SCRIPT.txt`, depSpoken);
+  zip.file(
+    `${base}_README.txt`,
+    [
+      `ATIS Batch Export — ${icao} INFO ${infoLetter} (${obsTime}Z)`,
+      '',
+      'Included files:',
+      `- ${icao}_ARR_INFO_${infoLetter}_${obsTime}Z.wav`,
+      `- ${icao}_DEP_INFO_${infoLetter}_${obsTime}Z.wav`,
+      `- ${icao}_ARR_INFO_${infoLetter}_${obsTime}Z_DATIS.txt`,
+      `- ${icao}_DEP_INFO_${infoLetter}_${obsTime}Z_DATIS.txt`,
+      `- ${icao}_ARR_INFO_${infoLetter}_${obsTime}Z_SCRIPT.txt`,
+      `- ${icao}_DEP_INFO_${infoLetter}_${obsTime}Z_SCRIPT.txt`,
+    ].join('\n')
+  );
+
+  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}

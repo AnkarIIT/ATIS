@@ -1,3 +1,5 @@
+import { useMemo, useState } from 'react';
+import { Search, Volume2 } from 'lucide-react';
 import {
   ICAO_DIGITS,
   NATO_PHONETIC,
@@ -5,16 +7,84 @@ import {
   WX_DICT,
 } from '../data/aviationData';
 
+function speakPhrase(text: string) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = 0.92;
+    utter.lang = 'en-GB';
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // Ignore browser TTS unavailability
+  }
+}
+
 export function PhoneticsView() {
+  const [search, setSearch] = useState('');
+  const q = search.trim().toLowerCase();
+
+  const filteredNato = useMemo(
+    () =>
+      Object.entries(NATO_PHONETIC).filter(
+        ([letter, word]) =>
+          !q || letter.toLowerCase().includes(q) || word.toLowerCase().includes(q)
+      ),
+    [q]
+  );
+
+  const filteredDigits = useMemo(
+    () =>
+      Object.entries(ICAO_DIGITS).filter(
+        ([digit, spoken]) => !q || digit.includes(q) || spoken.toLowerCase().includes(q)
+      ),
+    [q]
+  );
+
+  const filteredWx = useMemo(
+    () =>
+      Object.entries(WX_DICT).filter(
+        ([code, meaning]) =>
+          !q || code.toLowerCase().includes(q) || meaning.toLowerCase().includes(q)
+      ),
+    [q]
+  );
+
+  const filteredRcr = useMemo(
+    () =>
+      RCR_CODES.filter(
+        (rc) =>
+          !q ||
+          rc.val.includes(q) ||
+          rc.brakingAction.toLowerCase().includes(q) ||
+          rc.description.toLowerCase().includes(q)
+      ),
+    [q]
+  );
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-white tracking-tight font-mono uppercase">
-          ICAO RTF reference
-        </h1>
-        <p className="text-sm text-slate-400 mt-1">
-          Standard ICAO Annex 10 phraseology applied during D-ATIS uplink to RTF conversion
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-white tracking-tight font-mono uppercase">
+            ICAO RTF reference
+          </h1>
+          <p className="text-sm text-slate-400 mt-1">
+            Standard ICAO Annex 10 phraseology · Click any item to hear pronunciation
+          </p>
+        </div>
+
+        <div className="relative w-full sm:max-w-xs">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filter letters, MET, RWYCC..."
+            aria-label="Filter ICAO RTF reference"
+            className="w-full rounded-lg bg-[#111820] border border-[#253242] text-slate-100 pl-9 pr-3 py-2 text-sm focus:border-sky-400"
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -24,14 +94,20 @@ export function PhoneticsView() {
             ATIS designators (A–Z)
           </h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-4 gap-y-2 text-sm">
-            {Object.entries(NATO_PHONETIC).map(([letter, word]) => (
-              <div
+            {filteredNato.map(([letter, word]) => (
+              <button
                 key={letter}
-                className="flex items-baseline justify-between py-1.5 border-b border-[#1f2a37]"
+                type="button"
+                onClick={() => speakPhrase(word)}
+                className="flex items-center justify-between py-1.5 px-1.5 -mx-1.5 rounded border-b border-[#1f2a37] hover:bg-slate-800/60 transition-colors text-left group"
+                title={`Pronounce ${word}`}
               >
                 <span className="font-mono font-semibold text-sky-300">{letter}</span>
-                <span className="text-slate-200">{word}</span>
-              </div>
+                <span className="text-slate-200 inline-flex items-center gap-1">
+                  {word}
+                  <Volume2 className="w-3 h-3 text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />
+                </span>
+              </button>
             ))}
           </div>
         </section>
@@ -43,16 +119,22 @@ export function PhoneticsView() {
               Radiotelephony numerals (0–9)
             </h2>
             <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
-              {Object.entries(ICAO_DIGITS).map(([digit, spoken]) => (
-                <div
+              {filteredDigits.map(([digit, spoken]) => (
+                <button
                   key={digit}
-                  className="flex items-baseline justify-between py-1 border-b border-[#1f2a37]"
+                  type="button"
+                  onClick={() => speakPhrase(spoken)}
+                  className="flex items-center justify-between py-1 px-1.5 -mx-1.5 rounded border-b border-[#1f2a37] hover:bg-slate-800/60 transition-colors group"
+                  title={`Pronounce ${spoken}`}
                 >
                   <span className="font-mono tabular-nums font-semibold text-amber-300">
                     {digit}
                   </span>
-                  <span className="text-slate-200">{spoken}</span>
-                </div>
+                  <span className="text-slate-200 inline-flex items-center gap-1">
+                    {spoken}
+                    <Volume2 className="w-3 h-3 text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </span>
+                </button>
               ))}
             </div>
           </section>
@@ -62,14 +144,19 @@ export function PhoneticsView() {
               MET abbreviations
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
-              {Object.entries(WX_DICT).map(([code, meaning]) => (
-                <div
+              {filteredWx.map(([code, meaning]) => (
+                <button
                   key={code}
-                  className="flex items-baseline justify-between gap-2 py-1 border-b border-[#1f2a37]"
+                  type="button"
+                  onClick={() => speakPhrase(meaning)}
+                  className="flex items-baseline justify-between gap-2 py-1 px-1.5 -mx-1.5 rounded border-b border-[#1f2a37] hover:bg-slate-800/60 transition-colors text-left"
+                  title={`Pronounce ${meaning}`}
                 >
-                  <span className="font-mono font-semibold text-emerald-300">{code}</span>
+                  <span className="font-mono font-semibold text-emerald-300 shrink-0">
+                    {code}
+                  </span>
                   <span className="text-slate-300 text-xs text-right">{meaning}</span>
-                </div>
+                </button>
               ))}
             </div>
           </section>
@@ -93,7 +180,7 @@ export function PhoneticsView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1f2a37] text-sm">
-              {RCR_CODES.map((rc) => (
+              {filteredRcr.map((rc) => (
                 <tr key={rc.val}>
                   <td className="py-2.5 px-5 font-mono tabular-nums font-semibold text-amber-300">
                     {rc.val}

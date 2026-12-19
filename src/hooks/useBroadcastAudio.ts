@@ -1,0 +1,644 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { NATO_PHONETIC, STUDIO_VOICES } from '../data/aviationData';
+import type {
+  Airport,
+  AtisFormState,
+  AtisHistoryEntry,
+  OpMode,
+  SpeechStatus,
+  StudioLanguage,
+  StudioVoice,
+  ToastItem,
+} from '../types/atis';
+import { digitsToIcao, formatDatisText, formatSpokenScript } from '../utils/atisFormatter';
+import {
+  combineWavBlobs,
+  createAtisBatchZip,
+  measureWavDurationSec,
+  triggerBlobDownload,
+} from '../utils/audioBatch';
+import { disposeKokoroWorker, synthesizeWithKokoro } from '../utils/kokoroTts';
+
+const VOICE_PREFS_KEY = 'atis_studio_voice_prefs_v3';
+const VALID_KOKORO_VOICES = new Set<string>(STUDIO_VOICES.map((v) => v.value));
+
+interface VoicePrefs {
+  studioVoice: StudioVoice;
+  studioLanguage: StudioLanguage;
+  rate: number;
+}
+
+function loadVoicePrefs(): Partial<VoicePrefs> {
+  try {
+    const raw = window.localStorage.getItem(VOICE_PREFS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Partial<VoicePrefs>;
+  } catch {
+    return {};
+  }
+}
+
+function resolveSyncedKokoroVoice(
+  savedVoice: StudioVoice | undefined,
+  savedLang: StudioLanguage
+): StudioVoice {
+  if (savedVoice && VALID_KOKORO_VOICES.has(savedVoice)) {
+    const found = STUDIO_VOICES.find((v) => v.value === savedVoice);
+    if (found && found.language === savedLang) {
+      return savedVoice;
+    }
+  }
+  const fallback = STUDIO_VOICES.find((v) => v.language === savedLang);
+  return fallback?.value ?? 'am_michael';
+}
+
+function makeHistoryId(): string {
+  return `h_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function shortVoiceLabel(voice: StudioVoice): string {
+  const match = STUDIO_VOICES.find((v) => v.value === voice);
+  return match ? match.label.split('—')[0].trim() : voice;
+}
+
+interface UseBroadcastAudioOptions {
+  datisText: string;
+  spokenText: string;
+  activeAirport: Airport | undefined;
+  form: AtisFormState;
+  isSpokenEdited: boolean;
+  onRecordHistory?: (entry: AtisHistoryEntry, blob: Blob) => void;
+  pushToast: (message: string, tone?: ToastItem['tone']) => void;
+}
+
+export type ActiveAudioAction = 'play' | 'preview' | 'generate' | 'batch-zip' | 'batch-wav' | null;
+
+export function useBroadcastAudio({
+  datisText,
+  spokenText,
+  activeAirport,
+  form,
+  isSpokenEdited,
+  onRecordHistory,
+  pushToast,
+}: UseBroadcastAudioOptions) {
+  const initialPrefs = useMemo(() => loadVoicePrefs(), []);
+
+  const [studioLanguage, setStudioLanguage] = useState<StudioLanguage>(() =>
+    initialPrefs.studioLanguage === 'en-GB' || initialPrefs.studioLanguage === 'en-US'
+      ? initialPrefs.studioLanguage
+      : 'en-US'
+  );
+  const [studioVoice, setStudioVoice] = useState<StudioVoice>(() => {
+    const lang: StudioLanguage =
+      initialPrefs.studioLanguage === 'en-GB' || initialPrefs.studioLanguage === 'en-US'
+        ? initialPrefs.studioLanguage
+        : 'en-US';
+    return resolveSyncedKokoroVoice(initialPrefs.studioVoice, lang);
+  });
+
+  const [rate, setRate] = useState<number>(() =>
+    typeof initialPrefs.rate === 'number' && initialPrefs.rate >= 0.7 && initialPrefs.rate <= 1.4
+      ? initialPrefs.rate
+      : 1.0
+  );
+  const [loopEnabled, setLoopEnabled] = useState(false);
+  const [speechStatus, setSpeechStatus] = useState<SpeechStatus>('IDLE');
+  const [synthesisLabel, setSynthesisLabel] = useState('SYNTHESISING RTF AUDIO...');
+  const [synthesisProgress, setSynthesisProgress] = useState<number | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [lastAudioUrl, setLastAudioUrl] = useState<string | null>(null);
+  const [audioDuration, setAudioDuration] = useState<number>(0);
+  const [audioCurrentTime, setAudioCurrentTime] = useState<number>(0);
+  const [activeAction, setActiveAction] = useState<ActiveAudioAction>(null);
+
+  const loopTimerRef = useRef<number | null>(null);
+  const loopEnabledRef = useRef(loopEnabled);
+  const stopRequestedRef = useRef(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const audioCacheRef = useRef<Map<string, string>>(new Map());
+  const blobCacheRef = useRef<Map<string, Blob>>(new Map());
+  const previewUrlRef = useRef<string | null>(null);
+  const activeUrlRef = useRef<string | null>(null);
+  const rateRef = useRef(rate);
+  const onRecordHistoryRef = useRef(onRecordHistory);
+
+  loopEnabledRef.current = loopEnabled;
+  rateRef.current = rate;
+  onRecordHistoryRef.current = onRecordHistory;
+
+  const handleChangeStudioLanguage = useCallback((lang: StudioLanguage) => {
+    setStudioLanguage(lang);
+    setStudioVoice((prev) => resolveSyncedKokoroVoice(prev, lang));
+  }, []);
+
+  useEffect(() => {
+    try {
+      const prefs: VoicePrefs = {
+        studioVoice,
+        studioLanguage,
+        rate,
+      };
+      window.localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [studioVoice, studioLanguage, rate]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = Math.max(0.7, Math.min(1.4, rate));
+    }
+  }, [rate]);
+
+  useEffect(() => {
+    const cache = audioCacheRef.current;
+    const blobCache = blobCacheRef.current;
+    return () => {
+      stopRequestedRef.current = true;
+      if (loopTimerRef.current !== null) window.clearTimeout(loopTimerRef.current);
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      disposeKokoroWorker();
+      cache.forEach((url) => URL.revokeObjectURL(url));
+      cache.clear();
+      blobCache.clear();
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const currentAudioCacheKey = useMemo(
+    () => `${spokenText.trim()}|kokoro:${studioVoice}`,
+    [spokenText, studioVoice]
+  );
+
+  useEffect(() => {
+    const cached = audioCacheRef.current.get(currentAudioCacheKey) ?? null;
+    setLastAudioUrl(cached);
+  }, [currentAudioCacheKey]);
+
+  const stopSpeech = useCallback(() => {
+    stopRequestedRef.current = true;
+    if (loopTimerRef.current !== null) {
+      window.clearTimeout(loopTimerRef.current);
+      loopTimerRef.current = null;
+    }
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    setAudioCurrentTime(0);
+    setActiveAction(null);
+    setSpeechStatus('IDLE');
+  }, []);
+
+  const cacheAudioBlob = useCallback(
+    (cacheKey: string, blob: Blob): string => {
+      const cache = audioCacheRef.current;
+      const blobCache = blobCacheRef.current;
+      if (cache.size >= 14) {
+        for (const [k, oldUrl] of cache.entries()) {
+          if (oldUrl !== activeUrlRef.current && oldUrl !== lastAudioUrl) {
+            URL.revokeObjectURL(oldUrl);
+            cache.delete(k);
+            blobCache.delete(k);
+            break;
+          }
+        }
+      }
+      const url = URL.createObjectURL(blob);
+      cache.set(cacheKey, url);
+      blobCache.set(cacheKey, blob);
+      return url;
+    },
+    [lastAudioUrl]
+  );
+
+  const playAudioUrl = useCallback((objectUrl: string, allowLoop = true) => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+    }
+    activeUrlRef.current = objectUrl;
+    const audio = new Audio(objectUrl);
+    audio.playbackRate = Math.max(0.7, Math.min(1.4, rateRef.current));
+    audioRef.current = audio;
+
+    audio.onloadedmetadata = () => {
+      if (Number.isFinite(audio.duration)) {
+        setAudioDuration(audio.duration);
+      }
+    };
+    audio.ontimeupdate = () => {
+      if (audioRef.current === audio) {
+        setAudioCurrentTime(audio.currentTime);
+      }
+    };
+    audio.onplay = () => setSpeechStatus('SPEAKING');
+    audio.onpause = () => {
+      if (!audio.ended && !stopRequestedRef.current) {
+        setSpeechStatus('PAUSED');
+      }
+    };
+    audio.onended = () => {
+      setAudioCurrentTime(0);
+      if (allowLoop && !stopRequestedRef.current && loopEnabledRef.current) {
+        setSpeechStatus('IDLE');
+        loopTimerRef.current = window.setTimeout(() => {
+          if (!stopRequestedRef.current && loopEnabledRef.current && audioRef.current === audio) {
+            audio.currentTime = 0;
+            audio.playbackRate = Math.max(0.7, Math.min(1.4, rateRef.current));
+            void audio.play().catch(() => {
+              setSpeechStatus('IDLE');
+              setActiveAction(null);
+              setAudioError('Audio playback was blocked by the browser. Click Play again.');
+            });
+          }
+        }, 2000);
+      } else {
+        setActiveAction(null);
+        setSpeechStatus('IDLE');
+      }
+    };
+    audio.onerror = () => {
+      setActiveAction(null);
+      setSpeechStatus('IDLE');
+      setAudioError('Unable to play generated audio in this browser.');
+    };
+
+    void audio.play().catch(() => {
+      setActiveAction(null);
+      setSpeechStatus('IDLE');
+      setAudioError('Audio playback was blocked by the browser. Click Play again.');
+    });
+  }, []);
+
+  const recordToHistory = useCallback(
+    async (opts: {
+      opMode: OpMode;
+      datis: string;
+      spoken: string;
+      blob: Blob;
+      isEdited: boolean;
+    }) => {
+      if (!onRecordHistoryRef.current) return;
+      const icao = activeAirport?.icao ?? form.icao;
+      const obsTime = (form.obsTime || '0000').padStart(4, '0').slice(0, 4);
+      const suffix = opts.isEdited ? '_EDITED' : '';
+      const wavFilename = `${icao}_${opts.opMode}_INFO_${form.infoLetter}_${obsTime}Z${suffix}.wav`;
+      const durationSec = await measureWavDurationSec(opts.blob);
+      onRecordHistoryRef.current(
+        {
+          id: makeHistoryId(),
+          createdAt: Date.now(),
+          icao,
+          airportName: activeAirport?.spokenName ?? icao,
+          opMode: opts.opMode,
+          infoLetter: form.infoLetter,
+          obsTime,
+          runway: form.runway,
+          datisText: opts.datis,
+          spokenText: opts.spoken,
+          voice: studioVoice,
+          voiceLabel: shortVoiceLabel(studioVoice),
+          durationSec,
+          hasAudio: true,
+          wavFilename,
+          isEdited: opts.isEdited,
+        },
+        opts.blob
+      );
+    },
+    [activeAirport?.icao, activeAirport?.spokenName, form.icao, form.infoLetter, form.obsTime, form.runway, studioVoice]
+  );
+
+  const synthesizeAndPlay = useCallback(
+    (overrideText?: string, isPreview = false, autoPlay = true) => {
+      const text = (overrideText ?? spokenText).trim();
+      if (!text) {
+        pushToast('Spoken script is empty.', 'warning');
+        return;
+      }
+
+      if (loopTimerRef.current !== null) {
+        window.clearTimeout(loopTimerRef.current);
+        loopTimerRef.current = null;
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      stopRequestedRef.current = false;
+      setAudioError(null);
+      setActiveAction(isPreview ? 'preview' : autoPlay ? 'play' : 'generate');
+
+      const cacheKey = `${text}|kokoro:${studioVoice}`;
+      if (!isPreview) {
+        const cachedUrl = audioCacheRef.current.get(cacheKey);
+        if (cachedUrl) {
+          setLastAudioUrl(cachedUrl);
+          if (autoPlay) {
+            playAudioUrl(cachedUrl, true);
+          } else {
+            setActiveAction(null);
+            setSpeechStatus('IDLE');
+            pushToast('Audio is ready to download.', 'success');
+          }
+          return;
+        }
+      }
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      setSynthesisLabel('SYNTHESISING RTF AUDIO...');
+      setSynthesisProgress(null);
+      setSpeechStatus('LOADING');
+
+      void synthesizeWithKokoro({
+        text,
+        voice: studioVoice,
+        speed: 1.0,
+        signal: controller.signal,
+        onProgress: (update) => {
+          if (controller.signal.aborted || stopRequestedRef.current) return;
+          setSynthesisLabel(update.message);
+          setSynthesisProgress(update.progress);
+        },
+      })
+        .then(async (blob) => {
+          if (controller.signal.aborted || stopRequestedRef.current) return;
+          abortControllerRef.current = null;
+          setSynthesisProgress(null);
+
+          if (isPreview) {
+            const url = URL.createObjectURL(blob);
+            if (previewUrlRef.current && previewUrlRef.current !== activeUrlRef.current) {
+              URL.revokeObjectURL(previewUrlRef.current);
+            }
+            previewUrlRef.current = url;
+            playAudioUrl(url, false);
+            return;
+          }
+
+          const url = cacheAudioBlob(cacheKey, blob);
+          setLastAudioUrl(url);
+
+          void recordToHistory({
+            opMode: form.opMode,
+            datis: datisText,
+            spoken: text,
+            blob,
+            isEdited: isSpokenEdited,
+          });
+
+          if (autoPlay) {
+            playAudioUrl(url, true);
+          } else {
+            setActiveAction(null);
+            setSpeechStatus('IDLE');
+            const dur = await measureWavDurationSec(blob);
+            if (dur > 0) setAudioDuration(dur);
+            pushToast('WAV audio generated and saved to history.', 'success');
+          }
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted || stopRequestedRef.current) return;
+          abortControllerRef.current = null;
+          setSynthesisProgress(null);
+          setActiveAction(null);
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Unable to synthesise Kokoro-82M audio right now.';
+          setAudioError(msg);
+          setSpeechStatus('IDLE');
+          pushToast(msg, 'warning');
+        });
+    },
+    [
+      spokenText,
+      datisText,
+      studioVoice,
+      form.opMode,
+      isSpokenEdited,
+      pushToast,
+      playAudioUrl,
+      cacheAudioBlob,
+      recordToHistory,
+    ]
+  );
+
+  const handleGenerateOnly = useCallback(() => {
+    synthesizeAndPlay(undefined, false, false);
+  }, [synthesizeAndPlay]);
+
+  const handleBatchExport = useCallback(
+    async (format: 'zip' | 'wav') => {
+      if (loopTimerRef.current !== null) {
+        window.clearTimeout(loopTimerRef.current);
+        loopTimerRef.current = null;
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+      stopRequestedRef.current = false;
+      setAudioError(null);
+      setActiveAction(format === 'zip' ? 'batch-zip' : 'batch-wav');
+      setSpeechStatus('LOADING');
+      setSynthesisProgress(null);
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      const arrForm: AtisFormState = { ...form, opMode: 'ARR' };
+      const depForm: AtisFormState = { ...form, opMode: 'DEP' };
+      const arrDatis = formatDatisText(arrForm, activeAirport);
+      const depDatis = formatDatisText(depForm, activeAirport);
+      const arrSpoken = formatSpokenScript(arrForm, activeAirport);
+      const depSpoken = formatSpokenScript(depForm, activeAirport);
+
+      const getOrSynthesize = async (labelPrefix: 'ARR' | 'DEP', text: string): Promise<Blob> => {
+        const key = `${text.trim()}|kokoro:${studioVoice}`;
+        const existing = blobCacheRef.current.get(key);
+        if (existing) {
+          setSynthesisLabel(`${labelPrefix} · USING CACHED AUDIO`);
+          return existing;
+        }
+        setSynthesisLabel(`${labelPrefix} · SYNTHESISING RTF AUDIO...`);
+        const blob = await synthesizeWithKokoro({
+          text: text.trim(),
+          voice: studioVoice,
+          speed: 1.0,
+          signal: controller.signal,
+          onProgress: (update) => {
+            if (controller.signal.aborted || stopRequestedRef.current) return;
+            setSynthesisLabel(`${labelPrefix} · ${update.message}`);
+            const base = labelPrefix === 'ARR' ? 0 : 0.5;
+            const scaled =
+              typeof update.progress === 'number' ? base + update.progress * 0.5 : null;
+            setSynthesisProgress(scaled);
+          },
+        });
+        const cachedUrl = cacheAudioBlob(key, blob);
+        if (labelPrefix === form.opMode && !isSpokenEdited) {
+          setLastAudioUrl(cachedUrl);
+        }
+        return blob;
+      };
+
+      try {
+        const arrWav = await getOrSynthesize('ARR', arrSpoken);
+        if (controller.signal.aborted || stopRequestedRef.current) return;
+        const depWav = await getOrSynthesize('DEP', depSpoken);
+        if (controller.signal.aborted || stopRequestedRef.current) return;
+
+        const icao = activeAirport?.icao ?? form.icao;
+        const obsTime = (form.obsTime || '0000').padStart(4, '0').slice(0, 4);
+
+        await recordToHistory({
+          opMode: 'ARR',
+          datis: arrDatis,
+          spoken: arrSpoken,
+          blob: arrWav,
+          isEdited: false,
+        });
+        await recordToHistory({
+          opMode: 'DEP',
+          datis: depDatis,
+          spoken: depSpoken,
+          blob: depWav,
+          isEdited: false,
+        });
+
+        if (format === 'zip') {
+          setSynthesisLabel('PACKAGING ARR + DEP ZIP...');
+          setSynthesisProgress(0.95);
+          const zipBlob = await createAtisBatchZip({
+            icao,
+            infoLetter: form.infoLetter,
+            obsTime,
+            arrWav,
+            depWav,
+            arrDatis,
+            depDatis,
+            arrSpoken,
+            depSpoken,
+          });
+          const filename = `${icao}_ARR_DEP_INFO_${form.infoLetter}_${obsTime}Z.zip`;
+          triggerBlobDownload(zipBlob, filename);
+          pushToast(`Batch exported ${filename}`, 'success');
+        } else {
+          setSynthesisLabel('COMBINING ARR + DEP WAV...');
+          setSynthesisProgress(0.95);
+          const { blob: combined } = await combineWavBlobs([arrWav, depWav], 2.0);
+          const filename = `${icao}_ARR_DEP_INFO_${form.infoLetter}_${obsTime}Z_COMBINED.wav`;
+          triggerBlobDownload(combined, filename);
+          pushToast(`Combined WAV exported: ${filename}`, 'success');
+        }
+
+        abortControllerRef.current = null;
+        setSynthesisProgress(null);
+        setActiveAction(null);
+        setSpeechStatus('IDLE');
+      } catch (err: unknown) {
+        if (controller.signal.aborted || stopRequestedRef.current) return;
+        abortControllerRef.current = null;
+        setSynthesisProgress(null);
+        setActiveAction(null);
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Unable to complete batch ARR/DEP export.';
+        setAudioError(msg);
+        setSpeechStatus('IDLE');
+        pushToast(msg, 'warning');
+      }
+    },
+    [activeAirport, form, isSpokenEdited, studioVoice, cacheAudioBlob, recordToHistory, pushToast]
+  );
+
+  const handlePreviewVoice = useCallback(() => {
+    const apName = activeAirport?.spokenName ?? 'Hyderabad';
+    const letterWord = NATO_PHONETIC[form.infoLetter] ?? 'Golf';
+    const qnhSpoken = digitsToIcao((form.qnhHpa || '1012').padStart(4, '0'));
+    const sample = `${apName} ${
+      form.opMode === 'DEP' ? 'Departure' : 'Arrival'
+    } Information ${letterWord}. QNH ${qnhSpoken}.`;
+    synthesizeAndPlay(sample, true);
+  }, [activeAirport?.spokenName, form.infoLetter, form.opMode, form.qnhHpa, synthesizeAndPlay]);
+
+  const handlePauseResume = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!audio.paused && !audio.ended) {
+      audio.pause();
+      setSpeechStatus('PAUSED');
+    } else if (audio.paused && audio.src) {
+      void audio.play();
+      setSpeechStatus('SPEAKING');
+    }
+  }, []);
+
+  const handleSeekAudio = useCallback((seconds: number) => {
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(audio.duration)) return;
+    const clamped = Math.max(0, Math.min(audio.duration, seconds));
+    audio.currentTime = clamped;
+    setAudioCurrentTime(clamped);
+  }, []);
+
+  const handleDownloadAudio = useCallback(() => {
+    if (!lastAudioUrl) return;
+    const suffix = isSpokenEdited ? '_EDITED' : '';
+    const obsTime = (form.obsTime || '0000').padStart(4, '0').slice(0, 4);
+    const filename = `${activeAirport?.icao ?? form.icao}_${form.opMode}_INFO_${form.infoLetter}_${obsTime}Z${suffix}.wav`;
+    const link = document.createElement('a');
+    link.href = lastAudioUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    pushToast(`Downloaded ${filename}`, 'success');
+  }, [lastAudioUrl, activeAirport?.icao, form.icao, form.opMode, form.infoLetter, form.obsTime, isSpokenEdited, pushToast]);
+
+  return {
+    studioVoice,
+    setStudioVoice,
+    studioLanguage,
+    setStudioLanguage: handleChangeStudioLanguage,
+    rate,
+    setRate,
+    loopEnabled,
+    toggleLoop: () => setLoopEnabled((prev) => !prev),
+    speechStatus,
+    activeAction,
+    synthesisLabel,
+    synthesisProgress,
+    audioError,
+    hasGeneratedAudio: lastAudioUrl !== null,
+    audioDuration,
+    audioCurrentTime,
+    synthesizeAndPlay,
+    handleGenerateOnly,
+    handleBatchExport,
+    handlePreviewVoice,
+    handlePauseResume,
+    handleSeekAudio,
+    handleDownloadAudio,
+    stopSpeech,
+  };
+}

@@ -1,5 +1,6 @@
 import {
   calculateWindComponents,
+  getOppositeRunway,
   runwayToHeadingDegrees,
 } from '../utils/atisFormatter';
 
@@ -7,24 +8,40 @@ interface WindRunwayCompassProps {
   runway: string;
   windDir: number;
   windSpeed: number;
+  windGust?: string;
+  windVariable?: boolean;
 }
 
 export function WindRunwayCompass({
   runway,
   windDir,
   windSpeed,
+  windGust,
+  windVariable,
 }: WindRunwayCompassProps) {
   const rwyHeading = runwayToHeadingDegrees(runway);
-  const { headwind, crosswind, crosswindSide } = calculateWindComponents(
-    rwyHeading,
-    windDir,
-    windSpeed
-  );
+  const oppositeRwy = getOppositeRunway(runway);
+  const effectiveWindDir =
+    windSpeed > 0 && windDir === 0 && !windVariable ? 360 : windDir;
+  const { headwind, crosswind, crosswindSide } = windVariable
+    ? { headwind: 0, crosswind: 0, crosswindSide: '' as const }
+    : calculateWindComponents(rwyHeading, effectiveWindDir, windSpeed);
 
-  const windDirStr = String(Math.max(0, Math.min(360, Math.round(windDir)))).padStart(3, '0');
+  const windDirStr = String(Math.max(0, Math.min(360, Math.round(effectiveWindDir)))).padStart(
+    3,
+    '0'
+  );
+  const gustNum = parseInt((windGust ?? '').trim(), 10);
+  const gustLabel =
+    windSpeed > 0 && !Number.isNaN(gustNum) && gustNum > windSpeed
+      ? ` G${String(gustNum).padStart(2, '0')}`
+      : '';
+
   const hwLabel =
     windSpeed === 0
       ? 'Calm'
+      : windVariable
+      ? 'Variable direction'
       : headwind > 0
       ? `${headwind} kt headwind`
       : headwind < 0
@@ -32,56 +49,159 @@ export function WindRunwayCompass({
       : 'No headwind';
 
   const xwLabel =
-    windSpeed === 0 || crosswind === 0
-      ? 'No crosswind'
+    windSpeed === 0 || windVariable || crosswind === 0
+      ? windVariable
+        ? 'Check wind cone'
+        : 'No crosswind'
       : `${crosswind} kt from ${crosswindSide === 'R' ? 'right' : 'left'}`;
 
   return (
     <div className="flex items-center gap-4 pt-3 border-t border-[#1f2a37]">
       <div className="shrink-0">
         <svg
-          width="88"
-          height="88"
+          width="96"
+          height="96"
           viewBox="0 0 100 100"
           className="block"
-          aria-label={`Compass rose showing runway ${runway} and wind ${windDirStr} degrees at ${windSpeed} knots`}
+          aria-label={`Compass rose showing runway ${runway} and wind ${
+            windVariable ? 'variable' : `${windDirStr} degrees`
+          } at ${windSpeed} knots`}
         >
           {/* Outer ring */}
-          <circle cx="50" cy="50" r="44" fill="#0d141c" stroke="#253242" strokeWidth="1.25" />
-          <circle cx="50" cy="50" r="36" fill="none" stroke="#1b2532" strokeWidth="1" strokeDasharray="2 3" />
+          <circle cx="50" cy="50" r="45" fill="#0d141c" stroke="#253242" strokeWidth="1.25" />
+          <circle
+            cx="50"
+            cy="50"
+            r="36"
+            fill="none"
+            stroke="#1b2532"
+            strokeWidth="1"
+            strokeDasharray="2 3"
+          />
 
           {/* Cardinal ticks */}
-          <line x1="50" y1="6" x2="50" y2="13" stroke="#64748b" strokeWidth="1.5" />
-          <line x1="50" y1="87" x2="50" y2="94" stroke="#475569" strokeWidth="1.2" />
-          <line x1="6" y1="50" x2="13" y2="50" stroke="#475569" strokeWidth="1.2" />
-          <line x1="87" y1="50" x2="94" y2="50" stroke="#475569" strokeWidth="1.2" />
+          <line x1="50" y1="5" x2="50" y2="12" stroke="#64748b" strokeWidth="1.5" />
+          <line x1="50" y1="88" x2="50" y2="95" stroke="#475569" strokeWidth="1.2" />
+          <line x1="5" y1="50" x2="12" y2="50" stroke="#475569" strokeWidth="1.2" />
+          <line x1="88" y1="50" x2="95" y2="50" stroke="#475569" strokeWidth="1.2" />
 
           {/* Cardinal labels */}
-          <text x="50" y="21" textAnchor="middle" fill="#94a3b8" fontSize="8" fontFamily="IBM Plex Mono, monospace" fontWeight="600">
+          <text
+            x="50"
+            y="20"
+            textAnchor="middle"
+            fill="#94a3b8"
+            fontSize="7.5"
+            fontFamily="IBM Plex Mono, monospace"
+            fontWeight="600"
+          >
             N
           </text>
-          <text x="50" y="84" textAnchor="middle" fill="#64748b" fontSize="7.5" fontFamily="IBM Plex Mono, monospace">
+          <text
+            x="50"
+            y="84.5"
+            textAnchor="middle"
+            fill="#64748b"
+            fontSize="7"
+            fontFamily="IBM Plex Mono, monospace"
+          >
             S
           </text>
-          <text x="19" y="52.5" textAnchor="middle" fill="#64748b" fontSize="7.5" fontFamily="IBM Plex Mono, monospace">
+          <text
+            x="18.5"
+            y="52.5"
+            textAnchor="middle"
+            fill="#64748b"
+            fontSize="7"
+            fontFamily="IBM Plex Mono, monospace"
+          >
             W
           </text>
-          <text x="81" y="52.5" textAnchor="middle" fill="#64748b" fontSize="7.5" fontFamily="IBM Plex Mono, monospace">
+          <text
+            x="81.5"
+            y="52.5"
+            textAnchor="middle"
+            fill="#64748b"
+            fontSize="7"
+            fontFamily="IBM Plex Mono, monospace"
+          >
             E
           </text>
 
           {/* Active runway strip aligned to magnetic heading */}
           <g transform={`rotate(${rwyHeading} 50 50)`}>
-            <rect x="46.5" y="22" width="7" height="56" rx="1" fill="#1e293b" stroke="#f59e0b" strokeWidth="1" />
-            <line x1="50" y1="26" x2="50" y2="74" stroke="#fbbf24" strokeWidth="0.9" strokeDasharray="3 3" opacity="0.7" />
+            <rect
+              x="46"
+              y="22"
+              width="8"
+              height="56"
+              rx="1"
+              fill="#1e293b"
+              stroke="#f59e0b"
+              strokeWidth="1"
+            />
+            <line
+              x1="50"
+              y1="26"
+              x2="50"
+              y2="74"
+              stroke="#fbbf24"
+              strokeWidth="0.9"
+              strokeDasharray="3 3"
+              opacity="0.7"
+            />
+            {/* Active threshold arrow marker (bottom = approach end pointing up to heading) */}
+            <polygon points="50,24 47.4,28.5 52.6,28.5" fill="#fbbf24" />
+            <text
+              x="50"
+              y="76"
+              textAnchor="middle"
+              fill="#fde68a"
+              fontSize="5.3"
+              fontFamily="IBM Plex Mono, monospace"
+              fontWeight="700"
+            >
+              {runway}
+            </text>
+            {oppositeRwy && (
+              <text
+                x="50"
+                y="34"
+                textAnchor="middle"
+                fill="#94a3b8"
+                fontSize="4.6"
+                fontFamily="IBM Plex Mono, monospace"
+                transform="rotate(180 50 32.5)"
+              >
+                {oppositeRwy}
+              </text>
+            )}
           </g>
 
           {/* Wind vector arrow pointing from wind direction toward center */}
-          {windSpeed > 0 ? (
-            <g transform={`rotate(${windDir} 50 50)`}>
-              <line x1="50" y1="9" x2="50" y2="33" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" />
-              <polygon points="50,38 45.5,29 54.5,29" fill="#38bdf8" />
+          {windSpeed > 0 && !windVariable ? (
+            <g transform={`rotate(${effectiveWindDir} 50 50)`}>
+              <line
+                x1="50"
+                y1="9"
+                x2="50"
+                y2="32"
+                stroke="#38bdf8"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+              <polygon points="50,37.5 45.5,28.5 54.5,28.5" fill="#38bdf8" />
             </g>
+          ) : windVariable && windSpeed > 0 ? (
+            <circle
+              cx="50"
+              cy="50"
+              r="30"
+              fill="none"
+              stroke="#38bdf8"
+              strokeWidth="1.5"
+              strokeDasharray="4 4"
+            />
           ) : (
             <circle cx="50" cy="50" r="4" fill="#10b981" opacity="0.85" />
           )}
@@ -101,12 +221,18 @@ export function WindRunwayCompass({
         <div className="text-slate-400">
           Wind vector{' '}
           <span className="font-mono tabular-nums text-sky-300">
-            {windSpeed === 0 ? 'CALM' : `${windDirStr}° / ${String(windSpeed).padStart(2, '0')} KT`}
+            {windSpeed === 0
+              ? 'CALM'
+              : windVariable
+              ? `VRB / ${String(windSpeed).padStart(2, '0')}${gustLabel} KT`
+              : `${windDirStr}° / ${String(windSpeed).padStart(2, '0')}${gustLabel} KT`}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-slate-400 font-mono tabular-nums">
           <span>{hwLabel}</span>
-          <span aria-hidden="true" className="text-slate-600">·</span>
+          <span aria-hidden="true" className="text-slate-600">
+            ·
+          </span>
           <span>{xwLabel}</span>
         </div>
       </div>
