@@ -63,7 +63,7 @@ function DiffTokenView({
   );
 
   if (baseTokens.length === 0) {
-    return <span className="text-slate-500 italic">Empty</span>;
+    return <span className="text-slate-400 italic">Empty</span>;
   }
 
   return (
@@ -79,8 +79,8 @@ function DiffTokenView({
             key={i}
             className={
               mode === 'saved'
-                ? 'bg-amber-500/20 text-amber-200 rounded px-0.5'
-                : 'bg-emerald-500/20 text-emerald-200 rounded px-0.5'
+                ? 'bg-amber-100 text-amber-900 rounded px-0.5'
+                : 'bg-emerald-100 text-emerald-900 rounded px-0.5'
             }
           >
             {tok}
@@ -141,12 +141,12 @@ export function HistoryLogPanel({
   return (
     <div className="space-y-5 sm:space-y-6">
       {/* Page Header */}
-      <div className="pb-4 border-b border-[#1f2a37] flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+      <div className="pb-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-white font-mono">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 font-mono">
             History Log
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1 font-mono tabular-nums">
+          <p className="text-xs sm:text-sm text-slate-600 mt-1 font-mono tabular-nums">
             {entries.length} saved · {wavCount} WAV audio · {pdfCount} PDF reports
           </p>
         </div>
@@ -154,7 +154,7 @@ export function HistoryLogPanel({
         <button
           type="button"
           onClick={onGoToOutput}
-          className="self-start sm:self-auto px-3.5 py-2 rounded-lg bg-[#111820] hover:bg-slate-800 border border-[#253242] hover:border-sky-500/50 text-xs font-semibold text-sky-300 transition-colors whitespace-nowrap shrink-0"
+          className="self-start sm:self-auto px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 hover:border-sky-400 text-xs font-semibold text-sky-700 transition-colors whitespace-nowrap shrink-0"
         >
           Go to Output
         </button>
@@ -162,11 +162,11 @@ export function HistoryLogPanel({
 
       {/* Main Card */}
       <section
-        className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-6 space-y-4"
+        className="rounded-xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
         aria-label="Saved WAV audio and PDF report history"
       >
         {/* Filter Toolbar */}
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-4 border-b border-[#1f2a37]">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-4 border-b border-slate-200">
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="search"
@@ -174,10 +174,10 @@ export function HistoryLogPanel({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search ICAO, letter, runway or filename..."
               aria-label="Search history log"
-              className="w-full sm:w-64 rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-xs font-mono focus:border-sky-400"
+              className="w-full sm:w-64 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-xs font-mono focus:border-sky-600 focus:bg-white"
             />
 
-            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#0b1117] border border-[#253242]">
+            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 border border-slate-200">
               {(['ALL', 'WAV', 'PDF'] as const).map((t) => (
                 <button
                   key={t}
@@ -186,8 +186,8 @@ export function HistoryLogPanel({
                   aria-pressed={filterType === t}
                   className={`px-2.5 py-1.5 rounded-md text-[11px] font-mono font-semibold transition-colors whitespace-nowrap ${
                     filterType === t
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {t === 'ALL' ? 'All files' : t}
@@ -195,7 +195,7 @@ export function HistoryLogPanel({
               ))}
             </div>
 
-            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#0b1117] border border-[#253242]">
+            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 border border-slate-200">
               {(['ALL', 'ARR', 'DEP'] as const).map((m) => (
                 <button
                   key={m}
@@ -204,8 +204,8 @@ export function HistoryLogPanel({
                   aria-pressed={filterMode === m}
                   className={`px-2.5 py-1.5 rounded-md text-[11px] font-mono font-semibold transition-colors whitespace-nowrap ${
                     filterMode === m
-                      ? 'bg-sky-500 text-slate-950'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-sky-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {m}
@@ -225,14 +225,14 @@ export function HistoryLogPanel({
                       setCompareId(null);
                       setConfirmClear(false);
                     }}
-                    className="px-3 py-1.5 rounded-md bg-rose-500 hover:bg-rose-400 text-slate-950 text-xs font-semibold whitespace-nowrap"
+                    className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold whitespace-nowrap"
                   >
                     Confirm clear
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmClear(false)}
-                    className="px-2.5 py-1.5 rounded-md text-xs text-slate-400 hover:text-white whitespace-nowrap"
+                    className="px-2.5 py-1.5 rounded-md text-xs text-slate-600 hover:text-slate-900 whitespace-nowrap"
                   >
                     Cancel
                   </button>
@@ -241,7 +241,7 @@ export function HistoryLogPanel({
                 <button
                   type="button"
                   onClick={() => setConfirmClear(true)}
-                  className="px-3 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-rose-300 hover:bg-slate-800/70 transition-colors whitespace-nowrap"
+                  className="px-3 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:text-rose-700 hover:bg-rose-50 transition-colors whitespace-nowrap"
                 >
                   Clear all
                 </button>
@@ -252,11 +252,11 @@ export function HistoryLogPanel({
 
         {/* Comparison Diff Panel */}
         {compareEntry && (
-          <div className="rounded-lg bg-[#0b1117] border border-sky-500/35 p-4 space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#1f2a37]">
-              <div className="text-xs font-mono text-sky-300 min-w-0 truncate">
+          <div className="rounded-lg bg-slate-50 border border-sky-200 p-4 space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+              <div className="text-xs font-mono text-sky-800 min-w-0 truncate">
                 Comparing{' '}
-                <span className="font-semibold text-white">
+                <span className="font-semibold text-slate-900">
                   {compareEntry.icao} {compareEntry.opMode} INFO {compareEntry.infoLetter} (
                   {compareEntry.obsTime}Z)
                 </span>{' '}
@@ -266,7 +266,7 @@ export function HistoryLogPanel({
                 type="button"
                 onClick={() => setCompareId(null)}
                 aria-label="Close comparison"
-                className="p-1 rounded text-slate-400 hover:text-white transition-colors shrink-0"
+                className="p-1 rounded text-slate-500 hover:text-slate-900 transition-colors shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -274,17 +274,17 @@ export function HistoryLogPanel({
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
               <div className="space-y-2">
-                <div className="font-mono text-[11px] uppercase tracking-wider text-amber-300">
+                <div className="font-mono text-[11px] uppercase tracking-wider text-amber-700 font-semibold">
                   Saved · {compareEntry.icao} {compareEntry.opMode} INFO {compareEntry.infoLetter}
                 </div>
-                <div className="font-mono text-slate-200 border-b border-[#1f2a37] pb-2.5">
+                <div className="font-mono text-slate-800 border-b border-slate-200 pb-2.5">
                   <DiffTokenView
                     baseText={compareEntry.datisText}
                     compareText={currentDatis}
                     mode="saved"
                   />
                 </div>
-                <div className="text-slate-300 pt-1">
+                <div className="text-slate-700 pt-1">
                   <DiffTokenView
                     baseText={compareEntry.spokenText}
                     compareText={currentSpoken}
@@ -293,18 +293,18 @@ export function HistoryLogPanel({
                 </div>
               </div>
 
-              <div className="space-y-2 lg:border-l lg:border-[#1f2a37] lg:pl-4">
-                <div className="font-mono text-[11px] uppercase tracking-wider text-emerald-300">
+              <div className="space-y-2 lg:border-l lg:border-slate-200 lg:pl-4">
+                <div className="font-mono text-[11px] uppercase tracking-wider text-emerald-700 font-semibold">
                   Current output
                 </div>
-                <div className="font-mono text-slate-200 border-b border-[#1f2a37] pb-2.5">
+                <div className="font-mono text-slate-800 border-b border-slate-200 pb-2.5">
                   <DiffTokenView
                     baseText={currentDatis}
                     compareText={compareEntry.datisText}
                     mode="current"
                   />
                 </div>
-                <div className="text-slate-300 pt-1">
+                <div className="text-slate-700 pt-1">
                   <DiffTokenView
                     baseText={currentSpoken}
                     compareText={compareEntry.spokenText}
@@ -319,8 +319,8 @@ export function HistoryLogPanel({
         {/* History List */}
         {filteredEntries.length === 0 ? (
           <div className="py-14 text-center space-y-2">
-            <History className="w-7 h-7 text-slate-600 mx-auto" />
-            <p className="text-sm text-slate-300 font-medium">
+            <History className="w-7 h-7 text-slate-400 mx-auto" />
+            <p className="text-sm text-slate-800 font-medium">
               {entries.length === 0 ? 'No saved WAV or PDF exports yet' : 'No matching history entries'}
             </p>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
@@ -330,7 +330,7 @@ export function HistoryLogPanel({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-[#1f2a37]">
+          <div className="divide-y divide-slate-200">
             {filteredEntries.map((entry) => {
               const isPlaying = playingHistoryId === entry.id;
               const isComparing = compareId === entry.id;
@@ -341,45 +341,45 @@ export function HistoryLogPanel({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono tabular-nums">
-                      <span className="font-semibold text-white">
+                      <span className="font-semibold text-slate-900">
                         {entry.icao} {entry.opMode} INFO {entry.infoLetter}
                       </span>
-                      <span className="text-slate-600" aria-hidden="true">
+                      <span className="text-slate-300" aria-hidden="true">
                         ·
                       </span>
-                      <span className="text-amber-300">RWY {entry.runway}</span>
-                      <span className="text-slate-600" aria-hidden="true">
+                      <span className="text-amber-700 font-medium">RWY {entry.runway}</span>
+                      <span className="text-slate-300" aria-hidden="true">
                         ·
                       </span>
-                      <span className="text-slate-400">{entry.obsTime}Z</span>
+                      <span className="text-slate-600">{entry.obsTime}Z</span>
                       {entry.hasAudio && (
                         <>
-                          <span className="text-slate-600" aria-hidden="true">
+                          <span className="text-slate-300" aria-hidden="true">
                             ·
                           </span>
-                          <span className="text-emerald-300">
+                          <span className="text-emerald-700 font-medium">
                             WAV {formatClock(entry.durationSec)}
                           </span>
-                          <span className="text-slate-600" aria-hidden="true">
+                          <span className="text-slate-300" aria-hidden="true">
                             ·
                           </span>
-                          <span className="text-slate-400">{entry.voiceLabel}</span>
+                          <span className="text-slate-600">{entry.voiceLabel}</span>
                         </>
                       )}
                       {entry.hasPdf && (
                         <>
-                          <span className="text-slate-600" aria-hidden="true">
+                          <span className="text-slate-300" aria-hidden="true">
                             ·
                           </span>
-                          <span className="text-sky-300">PDF</span>
+                          <span className="text-sky-700 font-medium">PDF</span>
                         </>
                       )}
-                      <span className="text-slate-600" aria-hidden="true">
+                      <span className="text-slate-300" aria-hidden="true">
                         ·
                       </span>
                       <span className="text-slate-500">{formatSavedTime(entry.createdAt)}</span>
                     </div>
-                    <p className="text-xs font-mono text-sky-300/90 truncate">{entry.datisText}</p>
+                    <p className="text-xs font-mono text-sky-800 truncate">{entry.datisText}</p>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono text-slate-500">
                       {entry.hasAudio && entry.wavFilename && (
                         <span className="truncate max-w-full">{entry.wavFilename}</span>
@@ -397,8 +397,8 @@ export function HistoryLogPanel({
                         onClick={() => (isPlaying ? onStopReplay() : onReplayEntry(entry))}
                         className={`min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors inline-flex items-center gap-1 whitespace-nowrap ${
                           isPlaying
-                            ? 'bg-rose-500/15 border-rose-500/50 text-rose-300'
-                            : 'bg-[#0b1117] border-[#253242] text-emerald-300 hover:border-emerald-500/50 hover:text-emerald-200'
+                            ? 'bg-rose-50 border-rose-300 text-rose-700'
+                            : 'bg-white border-slate-300 text-emerald-700 hover:border-emerald-400 hover:bg-emerald-50'
                         }`}
                       >
                         {isPlaying ? (
@@ -419,7 +419,7 @@ export function HistoryLogPanel({
                       <button
                         type="button"
                         onClick={() => onDownloadEntryAudio(entry)}
-                        className="min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium border border-[#253242] bg-[#0b1117] text-emerald-300 hover:text-emerald-200 hover:border-emerald-500/50 transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium border border-slate-300 bg-white text-emerald-700 hover:bg-emerald-50 hover:border-emerald-400 transition-colors inline-flex items-center gap-1 whitespace-nowrap"
                         title={`Download ${entry.wavFilename}`}
                       >
                         <Download className="w-3.5 h-3.5" />
@@ -431,7 +431,7 @@ export function HistoryLogPanel({
                       <button
                         type="button"
                         onClick={() => onDownloadEntryPdf(entry)}
-                        className="min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium border border-[#253242] bg-[#0b1117] text-sky-300 hover:text-sky-200 hover:border-sky-500/50 transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium border border-slate-300 bg-white text-sky-700 hover:bg-sky-50 hover:border-sky-400 transition-colors inline-flex items-center gap-1 whitespace-nowrap"
                         title={`Download ${entry.pdfFilename ?? 'PDF report'}`}
                       >
                         <FileText className="w-3.5 h-3.5" />
@@ -445,8 +445,8 @@ export function HistoryLogPanel({
                       aria-pressed={isComparing}
                       className={`min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors inline-flex items-center gap-1 whitespace-nowrap ${
                         isComparing
-                          ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
-                          : 'bg-[#0b1117] border-[#253242] text-slate-300 hover:text-white hover:border-slate-500'
+                          ? 'bg-sky-50 border-sky-300 text-sky-800'
+                          : 'bg-white border-slate-300 text-slate-700 hover:text-slate-900 hover:bg-slate-50'
                       }`}
                     >
                       <GitCompare className="w-3.5 h-3.5" />
@@ -456,7 +456,7 @@ export function HistoryLogPanel({
                     <button
                       type="button"
                       onClick={() => onLoadEntry(entry)}
-                      className="min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium border border-[#253242] bg-[#0b1117] text-slate-300 hover:text-white hover:border-slate-500 transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                      className="min-h-[36px] px-2.5 py-1.5 rounded-md text-xs font-medium border border-slate-300 bg-white text-slate-700 hover:text-slate-900 hover:bg-slate-50 transition-colors inline-flex items-center gap-1 whitespace-nowrap"
                       title="Load saved D-ATIS and script into Output editor"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
@@ -470,7 +470,7 @@ export function HistoryLogPanel({
                         onDeleteEntry(entry.id);
                       }}
                       aria-label={`Delete ${entry.icao} ${entry.opMode} INFO ${entry.infoLetter}`}
-                      className="min-h-[36px] px-2 rounded-md text-slate-500 hover:text-rose-300 hover:bg-slate-800/70 transition-colors"
+                      className="min-h-[36px] px-2 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

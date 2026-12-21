@@ -20,8 +20,8 @@ function TakeoffGraphic({ compact = false }: { compact?: boolean }) {
       {/* Minimal dashed climb trajectory */}
       <path
         d="M 110 88 Q 168 80 242 26"
-        stroke="#94a3b8"
-        strokeWidth="1.1"
+        stroke="#0284c7"
+        strokeWidth="1.2"
         strokeLinecap="round"
         className="animate-takeoff-trail"
       />
@@ -32,10 +32,9 @@ function TakeoffGraphic({ compact = false }: { compact?: boolean }) {
         y1="89"
         x2="264"
         y2="89"
-        stroke="#e2e8f0"
-        strokeWidth="1.1"
+        stroke="#cbd5e1"
+        strokeWidth="1.2"
         strokeLinecap="round"
-        opacity="0.45"
       />
 
       {/* Scrolling minimal dashed runway ticks */}
@@ -44,8 +43,8 @@ function TakeoffGraphic({ compact = false }: { compact?: boolean }) {
         y1="95"
         x2="256"
         y2="95"
-        stroke="#64748b"
-        strokeWidth="1"
+        stroke="#94a3b8"
+        strokeWidth="1.1"
         strokeDasharray="8 10"
         strokeLinecap="round"
         className="animate-runway-scroll"
@@ -55,8 +54,8 @@ function TakeoffGraphic({ compact = false }: { compact?: boolean }) {
       <g className="animate-takeoff-plane">
         <g
           transform="translate(8, 70)"
-          stroke="#e2e8f0"
-          strokeWidth="1.4"
+          stroke="#0f172a"
+          strokeWidth="1.5"
           strokeLinecap="round"
           strokeLinejoin="round"
           fill="none"
@@ -84,18 +83,18 @@ export function FlightTakeoffLoader({
   if (variant === 'inline') {
     return (
       <div
-        className="rounded-lg bg-[#0b1117] border border-[#1f2a37] px-3 py-3 text-center space-y-2"
+        className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-3 text-center space-y-2"
         role="status"
         aria-live="polite"
       >
         <TakeoffGraphic compact />
-        <p className="text-xs font-mono tracking-wide text-slate-300">
+        <p className="text-xs font-mono tracking-wide text-slate-700">
           {label ?? 'SYNTHESISING RTF AUDIO...'}
         </p>
         {typeof progress === 'number' && (
-          <div className="mx-auto w-full max-w-[210px] h-1 rounded-full bg-[#1f2a37] overflow-hidden">
+          <div className="mx-auto w-full max-w-[210px] h-1.5 rounded-full bg-slate-200 overflow-hidden">
             <div
-              className="h-full rounded-full bg-slate-200 transition-all duration-150"
+              className="h-full rounded-full bg-sky-600 transition-all duration-150"
               style={{ width: `${Math.max(4, Math.min(100, progress))}%` }}
             />
           </div>
@@ -105,16 +104,16 @@ export function FlightTakeoffLoader({
   }
 
   return (
-    <div className="min-h-screen bg-[#0b1117] text-slate-100 flex flex-col items-center justify-center p-6">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col items-center justify-center p-6">
       <div className="w-full max-w-sm text-center space-y-5">
         <TakeoffGraphic />
 
         <div className="space-y-1.5">
-          <h1 className="text-lg font-semibold tracking-wider text-white font-mono">
-            ATS · ATIS / GRF
+          <h1 className="text-lg font-bold tracking-[0.18em] text-slate-900 font-mono">
+            ATIS
           </h1>
           <p
-            className="text-xs font-mono tracking-wide text-slate-400"
+            className="text-xs font-mono tracking-wide text-slate-500"
             role="status"
             aria-live="polite"
           >

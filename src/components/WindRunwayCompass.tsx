@@ -56,7 +56,7 @@ export function WindRunwayCompass({
       : `${crosswind} kt from ${crosswindSide === 'R' ? 'right' : 'left'}`;
 
   return (
-    <div className="flex items-center gap-4 pt-3 border-t border-[#1f2a37]">
+    <div className="flex items-center gap-4 pt-3 border-t border-slate-200">
       <div className="shrink-0">
         <svg
           width="96"
@@ -68,32 +68,32 @@ export function WindRunwayCompass({
           } at ${windSpeed} knots`}
         >
           {/* Outer ring */}
-          <circle cx="50" cy="50" r="45" fill="#0d141c" stroke="#253242" strokeWidth="1.25" />
+          <circle cx="50" cy="50" r="45" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.25" />
           <circle
             cx="50"
             cy="50"
             r="36"
             fill="none"
-            stroke="#1b2532"
+            stroke="#e2e8f0"
             strokeWidth="1"
             strokeDasharray="2 3"
           />
 
           {/* Cardinal ticks */}
-          <line x1="50" y1="5" x2="50" y2="12" stroke="#64748b" strokeWidth="1.5" />
-          <line x1="50" y1="88" x2="50" y2="95" stroke="#475569" strokeWidth="1.2" />
-          <line x1="5" y1="50" x2="12" y2="50" stroke="#475569" strokeWidth="1.2" />
-          <line x1="88" y1="50" x2="95" y2="50" stroke="#475569" strokeWidth="1.2" />
+          <line x1="50" y1="5" x2="50" y2="12" stroke="#334155" strokeWidth="1.5" />
+          <line x1="50" y1="88" x2="50" y2="95" stroke="#94a3b8" strokeWidth="1.2" />
+          <line x1="5" y1="50" x2="12" y2="50" stroke="#94a3b8" strokeWidth="1.2" />
+          <line x1="88" y1="50" x2="95" y2="50" stroke="#94a3b8" strokeWidth="1.2" />
 
           {/* Cardinal labels */}
           <text
             x="50"
             y="20"
             textAnchor="middle"
-            fill="#94a3b8"
+            fill="#0f172a"
             fontSize="7.5"
             fontFamily="IBM Plex Mono, monospace"
-            fontWeight="600"
+            fontWeight="700"
           >
             N
           </text>
@@ -137,7 +137,7 @@ export function WindRunwayCompass({
               height="56"
               rx="1"
               fill="#1e293b"
-              stroke="#f59e0b"
+              stroke="#d97706"
               strokeWidth="1"
             />
             <line
@@ -148,15 +148,15 @@ export function WindRunwayCompass({
               stroke="#fbbf24"
               strokeWidth="0.9"
               strokeDasharray="3 3"
-              opacity="0.7"
+              opacity="0.85"
             />
-            {/* Active threshold arrow marker (bottom = approach end pointing up to heading) */}
+            {/* Active threshold arrow marker */}
             <polygon points="50,24 47.4,28.5 52.6,28.5" fill="#fbbf24" />
             <text
               x="50"
               y="76"
               textAnchor="middle"
-              fill="#fde68a"
+              fill="#fef3c7"
               fontSize="5.3"
               fontFamily="IBM Plex Mono, monospace"
               fontWeight="700"
@@ -168,7 +168,7 @@ export function WindRunwayCompass({
                 x="50"
                 y="34"
                 textAnchor="middle"
-                fill="#94a3b8"
+                fill="#cbd5e1"
                 fontSize="4.6"
                 fontFamily="IBM Plex Mono, monospace"
                 transform="rotate(180 50 32.5)"
@@ -186,11 +186,11 @@ export function WindRunwayCompass({
                 y1="9"
                 x2="50"
                 y2="32"
-                stroke="#38bdf8"
-                strokeWidth="2"
+                stroke="#0284c7"
+                strokeWidth="2.1"
                 strokeLinecap="round"
               />
-              <polygon points="50,37.5 45.5,28.5 54.5,28.5" fill="#38bdf8" />
+              <polygon points="50,37.5 45.5,28.5 54.5,28.5" fill="#0284c7" />
             </g>
           ) : windVariable && windSpeed > 0 ? (
             <circle
@@ -198,29 +198,29 @@ export function WindRunwayCompass({
               cy="50"
               r="30"
               fill="none"
-              stroke="#38bdf8"
+              stroke="#0284c7"
               strokeWidth="1.5"
               strokeDasharray="4 4"
             />
           ) : (
-            <circle cx="50" cy="50" r="4" fill="#10b981" opacity="0.85" />
+            <circle cx="50" cy="50" r="4" fill="#059669" opacity="0.9" />
           )}
 
           {/* Center hub */}
-          <circle cx="50" cy="50" r="2.2" fill="#e2e8f0" />
+          <circle cx="50" cy="50" r="2.2" fill="#ffffff" stroke="#0f172a" strokeWidth="0.6" />
         </svg>
       </div>
 
       <div className="min-w-0 space-y-1 text-xs">
-        <div className="font-medium text-slate-200">
-          Runway <span className="font-mono tabular-nums text-amber-300">{runway}</span> heading{' '}
-          <span className="font-mono tabular-nums text-slate-300">
+        <div className="font-medium text-slate-800">
+          Runway <span className="font-mono tabular-nums text-amber-700 font-semibold">{runway}</span> heading{' '}
+          <span className="font-mono tabular-nums text-slate-700">
             {String(rwyHeading).padStart(3, '0')}°
           </span>
         </div>
-        <div className="text-slate-400">
+        <div className="text-slate-600">
           Wind vector{' '}
-          <span className="font-mono tabular-nums text-sky-300">
+          <span className="font-mono tabular-nums text-sky-700 font-semibold">
             {windSpeed === 0
               ? 'CALM'
               : windVariable
@@ -228,9 +228,9 @@ export function WindRunwayCompass({
               : `${windDirStr}° / ${String(windSpeed).padStart(2, '0')}${gustLabel} KT`}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-slate-400 font-mono tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-slate-600 font-mono tabular-nums">
           <span>{hwLabel}</span>
-          <span aria-hidden="true" className="text-slate-600">
+          <span aria-hidden="true" className="text-slate-300">
             ·
           </span>
           <span>{xwLabel}</span>

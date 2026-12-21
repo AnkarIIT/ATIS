@@ -166,27 +166,27 @@ export function BroadcastConsole({
   return (
     <div className="space-y-5 sm:space-y-6">
       {/* Page Header */}
-      <div className="pb-4 border-b border-[#1f2a37] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="pb-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={onBackToEdit}
-              className="px-3 py-1.5 rounded-lg bg-[#111820] hover:bg-slate-800 border border-[#253242] text-xs font-medium text-slate-300 hover:text-white transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-xs font-medium text-slate-700 hover:text-slate-900 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Back to Edit
             </button>
-            <h1 className="text-lg sm:text-2xl font-semibold tracking-tight text-white font-mono truncate">
+            <h1 className="text-lg sm:text-2xl font-semibold tracking-tight text-slate-900 font-mono truncate">
               {headerLabel}
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1.5 font-mono tabular-nums">
+          <p className="text-xs sm:text-sm text-slate-600 mt-1.5 font-mono tabular-nums">
             {metaSummary}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs font-mono text-slate-400 shrink-0">
+        <div className="flex items-center gap-2 text-xs font-mono text-slate-500 shrink-0">
           <span>Final Output</span>
           <span aria-hidden="true">·</span>
           <span>PDF · WAV · ZIP</span>
@@ -196,11 +196,11 @@ export function BroadcastConsole({
       {/* Validation advisory strip */}
       {validationIssues.length > 0 && (
         <div
-          className="rounded-xl bg-amber-500/10 border border-amber-500/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100"
+          className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900"
           role="alert"
         >
           <div className="flex items-start gap-2 min-w-0">
-            <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <span>
               {validationIssues.length}{' '}
               {validationIssues.length === 1 ? 'advisory' : 'advisories'} active:{' '}
@@ -210,7 +210,7 @@ export function BroadcastConsole({
           <button
             type="button"
             onClick={onBackToEdit}
-            className="text-amber-200 hover:text-white font-semibold underline whitespace-nowrap shrink-0"
+            className="text-amber-800 hover:text-amber-950 font-semibold underline whitespace-nowrap shrink-0"
           >
             Review inputs
           </button>
@@ -220,11 +220,11 @@ export function BroadcastConsole({
       {/* Stale manual override banner */}
       {staleOverrideWarning && (isDatisEdited || isSpokenEdited) && (
         <div
-          className="rounded-xl bg-amber-500/10 border border-amber-500/40 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-200"
+          className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900"
           role="alert"
         >
           <div className="flex items-start gap-2 min-w-0">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <span>
               Manual script override is active and may be out of sync with the updated station or
               parameters.
@@ -233,7 +233,7 @@ export function BroadcastConsole({
           <button
             type="button"
             onClick={onResetAllOverrides}
-            className="px-2.5 py-1.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 font-semibold whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 rounded-md bg-amber-200/70 hover:bg-amber-200 text-amber-950 font-semibold whitespace-nowrap shrink-0"
           >
             Sync outputs
           </button>
@@ -243,10 +243,10 @@ export function BroadcastConsole({
       {/* Primary Downloads Row (PDF · Single WAV · Batch ARR + DEP) */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
         {/* PDF Card */}
-        <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 flex flex-col justify-between gap-4">
+        <div className="rounded-xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="min-w-0 space-y-1">
-            <h2 className="text-sm font-semibold text-white">PDF Briefing Summary</h2>
-            <p className="text-xs text-slate-400">
+            <h2 className="text-sm font-semibold text-slate-900">PDF Briefing Summary</h2>
+            <p className="text-xs text-slate-600">
               A4 printable report · D-ATIS, RCR table, wind/MET &amp; RTF script
             </p>
             <p className="text-[11px] font-mono text-slate-500 truncate">{pdfFilename}</p>
@@ -254,7 +254,7 @@ export function BroadcastConsole({
           <button
             type="button"
             onClick={onExportPdf}
-            className="w-full sm:w-auto sm:self-start min-h-[42px] px-5 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+            className="w-full sm:w-auto sm:self-start min-h-[42px] px-5 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
           >
             <FileText className="w-4 h-4" />
             Download PDF
@@ -262,10 +262,10 @@ export function BroadcastConsole({
         </div>
 
         {/* Single WAV Card */}
-        <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 flex flex-col justify-between gap-4">
+        <div className="rounded-xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="min-w-0 space-y-1">
-            <h2 className="text-sm font-semibold text-white">Single Audio (WAV)</h2>
-            <p className="text-xs text-slate-400 tabular-nums">
+            <h2 className="text-sm font-semibold text-slate-900">Single Audio (WAV)</h2>
+            <p className="text-xs text-slate-600 tabular-nums">
               Kokoro-82M ·{' '}
               {hasGeneratedAudio
                 ? `Ready · ${audioDuration > 0 ? formatClock(audioDuration) : `~${estSeconds}s`}`
@@ -278,7 +278,7 @@ export function BroadcastConsole({
               type="button"
               onClick={onGenerateAudio}
               disabled={playDisabled}
-              className="w-full sm:w-auto sm:self-start min-h-[42px] px-5 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 font-semibold text-sm transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              className="w-full sm:w-auto sm:self-start min-h-[42px] px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white font-semibold text-sm transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
               {speechStatus === 'LOADING' && activeAction === 'generate' ? (
                 <>
@@ -296,7 +296,7 @@ export function BroadcastConsole({
             <button
               type="button"
               onClick={onDownloadAudio}
-              className="w-full sm:w-auto sm:self-start min-h-[42px] px-5 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              className="w-full sm:w-auto sm:self-start min-h-[42px] px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <Download className="w-4 h-4" />
               Download WAV
@@ -305,10 +305,10 @@ export function BroadcastConsole({
         </div>
 
         {/* Batch ARR + DEP Card */}
-        <div className="md:col-span-2 xl:col-span-1 rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 flex flex-col justify-between gap-4">
+        <div className="md:col-span-2 xl:col-span-1 rounded-xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="min-w-0 space-y-1">
-            <h2 className="text-sm font-semibold text-white">Batch Export (ARR + DEP)</h2>
-            <p className="text-xs text-slate-400">
+            <h2 className="text-sm font-semibold text-slate-900">Batch Export (ARR + DEP)</h2>
+            <p className="text-xs text-slate-600">
               Both Arrival &amp; Departure recordings with D-ATIS &amp; scripts
             </p>
             <p className="text-[11px] font-mono text-slate-500 truncate">
@@ -320,7 +320,7 @@ export function BroadcastConsole({
               type="button"
               onClick={() => onBatchExport('zip')}
               disabled={speechStatus === 'LOADING'}
-              className="flex-1 sm:flex-none min-h-[42px] px-4 py-2.5 rounded-lg bg-[#0b1117] hover:bg-slate-800 border border-[#253242] hover:border-amber-500/50 disabled:opacity-45 text-amber-300 font-semibold text-xs sm:text-sm transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+              className="flex-1 sm:flex-none min-h-[42px] px-4 py-2.5 rounded-lg bg-white hover:bg-amber-50 border border-slate-300 hover:border-amber-400 disabled:opacity-45 text-amber-800 font-semibold text-xs sm:text-sm transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               {speechStatus === 'LOADING' && activeAction === 'batch-zip' ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -334,7 +334,7 @@ export function BroadcastConsole({
               type="button"
               onClick={() => onBatchExport('wav')}
               disabled={speechStatus === 'LOADING'}
-              className="flex-1 sm:flex-none min-h-[42px] px-4 py-2.5 rounded-lg bg-[#0b1117] hover:bg-slate-800 border border-[#253242] hover:border-sky-500/50 disabled:opacity-45 text-sky-300 font-semibold text-xs sm:text-sm transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+              className="flex-1 sm:flex-none min-h-[42px] px-4 py-2.5 rounded-lg bg-white hover:bg-sky-50 border border-slate-300 hover:border-sky-400 disabled:opacity-45 text-sky-700 font-semibold text-xs sm:text-sm transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               {speechStatus === 'LOADING' && activeAction === 'batch-wav' ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -349,7 +349,7 @@ export function BroadcastConsole({
 
       {/* Inline synthesis bar when batch or generate is running */}
       {isBatchBusy && (
-        <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 flex flex-col sm:flex-row sm:items-center gap-4">
+        <div className="rounded-xl bg-white border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center gap-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex-1 min-w-0">
             <FlightTakeoffLoader
               variant="inline"
@@ -360,7 +360,7 @@ export function BroadcastConsole({
           <button
             type="button"
             onClick={onStop}
-            className="min-h-[40px] px-4 py-2 rounded-lg bg-[#0b1117] hover:bg-slate-800 border border-[#253242] text-rose-300 font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[40px] px-4 py-2 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Square className="w-3.5 h-3.5 fill-current" />
             Cancel
@@ -371,13 +371,13 @@ export function BroadcastConsole({
       {/* Side-by-Side Unclipped Text Outputs */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
         {/* D-ATIS Uplink Message */}
-        <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 flex flex-col gap-3">
+        <div className="rounded-xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-col gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-white font-mono">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-900 font-mono">
                 D-ATIS uplink message
               </h2>
-              <p className="text-xs text-slate-400 font-mono tabular-nums mt-0.5">
+              <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
                 {datisText.length} chars
                 {isDatisEdited ? ' · Manual override' : ''}
               </p>
@@ -387,7 +387,7 @@ export function BroadcastConsole({
                 <button
                   type="button"
                   onClick={onResetDatis}
-                  className="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors flex items-center gap-1 whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors flex items-center gap-1 whitespace-nowrap"
                   title="Restore auto-generated D-ATIS"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
@@ -397,7 +397,7 @@ export function BroadcastConsole({
               <button
                 type="button"
                 onClick={() => handleCopy('datis', datisText, 'D-ATIS text')}
-                className="px-2.5 py-1.5 rounded-md text-xs font-medium text-sky-300 hover:text-sky-200 hover:bg-slate-800 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                className="px-2.5 py-1.5 rounded-md text-xs font-medium text-sky-700 hover:text-sky-800 hover:bg-sky-50 transition-colors flex items-center gap-1.5 whitespace-nowrap"
               >
                 {copiedTarget === 'datis' ? (
                   <>
@@ -421,18 +421,18 @@ export function BroadcastConsole({
             onChange={(e) => onChangeDatis(e.target.value)}
             aria-label="D-ATIS text format output"
             placeholder="D-ATIS text will appear here..."
-            className="flex-1 min-h-[190px] w-full rounded-lg bg-[#0b1117] border border-[#253242] text-sky-300 p-3.5 text-sm leading-relaxed font-mono focus:border-sky-400 resize-y"
+            className="flex-1 min-h-[190px] w-full rounded-lg bg-slate-50 border border-slate-300 text-sky-900 p-3.5 text-sm leading-relaxed font-mono focus:border-sky-600 focus:bg-white resize-y"
           />
         </div>
 
         {/* ICAO Spoken Voice Script */}
-        <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 flex flex-col gap-3">
+        <div className="rounded-xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-col gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-white font-mono">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-900 font-mono">
                 RTF voice script
               </h2>
-              <p className="text-xs text-slate-400 font-mono tabular-nums mt-0.5">
+              <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
                 {wordCount} words · {audioDuration > 0 && hasGeneratedAudio ? '' : '~'}
                 {estSeconds}s TX
                 {isSpokenEdited ? ' · Manual override' : ''}
@@ -443,7 +443,7 @@ export function BroadcastConsole({
                 <button
                   type="button"
                   onClick={onResetSpoken}
-                  className="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors flex items-center gap-1 whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors flex items-center gap-1 whitespace-nowrap"
                   title="Restore auto-generated spoken script"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
@@ -453,7 +453,7 @@ export function BroadcastConsole({
               <button
                 type="button"
                 onClick={() => handleCopy('spoken', spokenText, 'Spoken script')}
-                className="px-2.5 py-1.5 rounded-md text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-slate-800 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                className="px-2.5 py-1.5 rounded-md text-xs font-medium text-amber-700 hover:text-amber-800 hover:bg-amber-50 transition-colors flex items-center gap-1.5 whitespace-nowrap"
               >
                 {copiedTarget === 'spoken' ? (
                   <>
@@ -477,39 +477,39 @@ export function BroadcastConsole({
             onChange={(e) => onChangeSpoken(e.target.value)}
             aria-label="ICAO spoken voice script output"
             placeholder="ICAO spoken radiotelephony script will appear here..."
-            className="flex-1 min-h-[190px] w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 p-3.5 text-sm leading-relaxed focus:border-amber-400 resize-y"
+            className="flex-1 min-h-[190px] w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 p-3.5 text-sm leading-relaxed focus:border-amber-600 focus:bg-white resize-y"
           />
         </div>
       </div>
 
       {/* Full-Width Kokoro-82M Broadcast Console */}
-      <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-6 space-y-5">
-        <div className="flex items-center justify-between gap-2 pb-4 border-b border-[#1f2a37]">
+      <div className="rounded-xl bg-white border border-slate-200 p-4 sm:p-6 space-y-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-200">
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-white font-mono">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-900 font-mono">
               ATIS broadcast console
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Kokoro-82M · Free unlimited HD WAV
             </p>
           </div>
 
           <div className="flex items-center gap-2 text-xs font-mono shrink-0">
             {speechStatus === 'LOADING' && (
-              <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin" aria-hidden="true" />
+              <Loader2 className="w-3.5 h-3.5 text-sky-600 animate-spin" aria-hidden="true" />
             )}
             {speechStatus === 'SPEAKING' && (
               <span className="inline-flex items-end gap-0.5 h-3.5" aria-hidden="true">
                 <span
-                  className="w-0.5 h-full bg-emerald-400 animate-eq-bar"
+                  className="w-0.5 h-full bg-emerald-600 animate-eq-bar"
                   style={{ animationDelay: '0ms' }}
                 />
                 <span
-                  className="w-0.5 h-full bg-emerald-400 animate-eq-bar"
+                  className="w-0.5 h-full bg-emerald-600 animate-eq-bar"
                   style={{ animationDelay: '180ms' }}
                 />
                 <span
-                  className="w-0.5 h-full bg-emerald-400 animate-eq-bar"
+                  className="w-0.5 h-full bg-emerald-600 animate-eq-bar"
                   style={{ animationDelay: '360ms' }}
                 />
               </span>
@@ -517,12 +517,12 @@ export function BroadcastConsole({
             <span
               className={
                 speechStatus === 'SPEAKING'
-                  ? 'text-emerald-400 font-semibold'
+                  ? 'text-emerald-700 font-semibold'
                   : speechStatus === 'LOADING'
-                  ? 'text-sky-300 font-semibold'
+                  ? 'text-sky-700 font-semibold'
                   : speechStatus === 'PAUSED'
-                  ? 'text-amber-300 font-semibold'
-                  : 'text-slate-400'
+                  ? 'text-amber-700 font-semibold'
+                  : 'text-slate-500'
               }
             >
               {speechStatus === 'LOADING'
@@ -541,10 +541,10 @@ export function BroadcastConsole({
           <div className="lg:col-span-6 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <span className="block text-xs font-medium text-slate-300 mb-1.5">
+                <span className="block text-xs font-medium text-slate-700 mb-1.5">
                   Voice gender
                 </span>
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0b1117] border border-[#253242]">
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 border border-slate-200">
                   {(
                     [
                       { id: 'male', label: 'Male' },
@@ -558,8 +558,8 @@ export function BroadcastConsole({
                       aria-pressed={activeGender === opt.id}
                       className={`py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
                         activeGender === opt.id
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:text-slate-200'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
                       {opt.label}
@@ -571,7 +571,7 @@ export function BroadcastConsole({
               <div>
                 <label
                   htmlFor="studioLangSelect"
-                  className="block text-xs font-medium text-slate-300 mb-1.5"
+                  className="block text-xs font-medium text-slate-700 mb-1.5"
                 >
                   RTF accent
                 </label>
@@ -579,7 +579,7 @@ export function BroadcastConsole({
                   id="studioLangSelect"
                   value={studioLanguage}
                   onChange={(e) => onChangeStudioLanguage(e.target.value as StudioLanguage)}
-                  className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-xs focus:border-emerald-400 h-[38px]"
+                  className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-xs focus:border-emerald-600 focus:bg-white h-[38px]"
                 >
                   {STUDIO_LANGUAGES.map((lang) => (
                     <option key={lang.value} value={lang.value}>
@@ -593,7 +593,7 @@ export function BroadcastConsole({
             <div>
               <label
                 htmlFor="studioVoiceSelect"
-                className="block text-xs font-medium text-slate-300 mb-1.5"
+                className="block text-xs font-medium text-slate-700 mb-1.5"
               >
                 Voice profile
               </label>
@@ -602,7 +602,7 @@ export function BroadcastConsole({
                   id="studioVoiceSelect"
                   value={studioVoice}
                   onChange={(e) => onChangeStudioVoice(e.target.value as StudioVoice)}
-                  className="flex-1 min-w-0 rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2.5 text-sm focus:border-emerald-400"
+                  className="flex-1 min-w-0 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2.5 text-sm focus:border-emerald-600 focus:bg-white"
                 >
                   {filteredKokoroVoices.map((v) => (
                     <option key={v.value} value={v.value}>
@@ -615,7 +615,7 @@ export function BroadcastConsole({
                   type="button"
                   onClick={onPreviewVoice}
                   disabled={speechStatus === 'LOADING'}
-                  className="px-3.5 rounded-lg bg-[#0b1117] hover:bg-slate-800 border border-[#253242] disabled:opacity-40 text-xs font-medium text-emerald-300 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="px-3.5 rounded-lg bg-white hover:bg-emerald-50 border border-slate-300 hover:border-emerald-400 disabled:opacity-40 text-xs font-medium text-emerald-700 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   title="Run short RTF voice check using active profile"
                 >
                   {speechStatus === 'LOADING' && activeAction === 'preview' ? (
@@ -630,10 +630,10 @@ export function BroadcastConsole({
 
             <div>
               <div className="flex items-center justify-between text-xs mb-1">
-                <label htmlFor="rateRange" className="text-slate-300 font-medium">
+                <label htmlFor="rateRange" className="text-slate-700 font-medium">
                   TX speed
                 </label>
-                <span className="font-mono tabular-nums text-amber-300 font-semibold">
+                <span className="font-mono tabular-nums text-amber-700 font-semibold">
                   {rate.toFixed(2)}x
                 </span>
               </div>
@@ -662,7 +662,7 @@ export function BroadcastConsole({
 
             {audioDuration > 0 && (speechStatus === 'SPEAKING' || speechStatus === 'PAUSED') && (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-400">
+                <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-600">
                   <span>{formatClock(audioCurrentTime)}</span>
                   <span>{formatClock(audioDuration)}</span>
                 </div>
@@ -681,14 +681,14 @@ export function BroadcastConsole({
 
             {audioError && (
               <div
-                className="rounded-lg bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-200 space-y-2"
+                className="rounded-lg bg-rose-50 border border-rose-300 p-3 text-xs text-rose-800 space-y-2"
                 role="alert"
               >
                 <p>{audioError}</p>
                 <button
                   type="button"
                   onClick={onPlay}
-                  className="text-xs font-semibold text-emerald-300 hover:text-emerald-200 underline"
+                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline"
                 >
                   Retry synthesis
                 </button>
@@ -700,7 +700,7 @@ export function BroadcastConsole({
                 type="button"
                 onClick={onPlay}
                 disabled={playDisabled}
-                className="min-h-[44px] px-3 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 disabled:hover:bg-emerald-500 text-slate-950 font-semibold text-sm transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                className="min-h-[44px] px-3 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:hover:bg-emerald-600 text-white font-semibold text-sm transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
                 {speechStatus === 'LOADING' && activeAction === 'play' ? (
                   <>
@@ -719,7 +719,7 @@ export function BroadcastConsole({
                 type="button"
                 onClick={onPauseResume}
                 disabled={speechStatus === 'IDLE' || speechStatus === 'LOADING'}
-                className="min-h-[44px] px-3 py-2.5 rounded-lg bg-[#0b1117] hover:bg-slate-800 border border-[#253242] disabled:opacity-40 text-amber-300 font-semibold text-sm transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                className="min-h-[44px] px-3 py-2.5 rounded-lg bg-white hover:bg-amber-50 border border-slate-300 disabled:opacity-40 text-amber-700 font-semibold text-sm transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
                 <Pause className="w-4 h-4 fill-current" />
                 {speechStatus === 'PAUSED' ? 'Resume' : 'Pause'}
@@ -729,22 +729,22 @@ export function BroadcastConsole({
                 type="button"
                 onClick={onStop}
                 disabled={speechStatus === 'IDLE'}
-                className="min-h-[44px] px-3 py-2.5 rounded-lg bg-[#0b1117] hover:bg-slate-800 border border-[#253242] disabled:opacity-40 text-rose-300 font-semibold text-sm transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                className="min-h-[44px] px-3 py-2.5 rounded-lg bg-white hover:bg-rose-50 border border-slate-300 disabled:opacity-40 text-rose-700 font-semibold text-sm transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
                 Stop
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#1f2a37]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200">
               <button
                 type="button"
                 onClick={onToggleLoop}
                 aria-pressed={loopEnabled}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                   loopEnabled
-                    ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
-                    : 'bg-[#0b1117] border-[#253242] text-slate-400 hover:text-slate-200'
+                    ? 'bg-sky-50 border-sky-300 text-sky-700'
+                    : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Repeat className="w-3.5 h-3.5" />

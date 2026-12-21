@@ -850,24 +850,24 @@ export default function App() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#0b1117] text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
       {/* Non-blocking offline notice bar */}
       {!isOnline && (
         <div
-          className="bg-amber-500/15 border-b border-amber-500/40 text-amber-100 px-4 sm:px-6 lg:px-8 py-2 text-xs"
+          className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 sm:px-6 lg:px-8 py-2 text-xs"
           role="status"
           aria-live="polite"
         >
           <div className="w-full max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2">
-              <WifiOff className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <WifiOff className="w-3.5 h-3.5 text-amber-700 shrink-0" />
               Offline mode — D-ATIS builder, PDF export, Aerodromes &amp; cached audio remain active. Live METAR and uncached TTS require internet.
             </span>
             <button
               type="button"
               onClick={() => void handleRetryConnection()}
               disabled={checkingConnection}
-              className="inline-flex items-center gap-1.5 font-semibold text-amber-200 hover:text-white underline whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 font-semibold text-amber-900 hover:text-amber-950 underline whitespace-nowrap"
             >
               {checkingConnection ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -880,15 +880,22 @@ export default function App() {
         </div>
       )}
 
-      {/* Responsive Three-Zone Top Bar */}
-      <header className="border-b border-[#1f2a37] bg-[#0b1117]">
+      {/* Responsive Header with FSTC Simulators Logo */}
+      <header className="border-b border-slate-200 bg-white">
         <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           <button
             type="button"
             onClick={() => setView('builder')}
-            className="text-base sm:text-lg font-bold tracking-[0.18em] text-white font-mono whitespace-nowrap shrink-0 hover:text-sky-300 transition-colors"
+            aria-label="FSTC Simulators — Home"
+            className="flex items-center shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
           >
-            ATIS
+            <span className="h-9 sm:h-11 w-[104px] sm:w-[128px] flex items-center justify-center overflow-hidden shrink-0">
+              <img
+                src="/assets/aistudio/FSTC_5d797f62.jpg"
+                alt="FSTC Simulators"
+                className="h-[84px] sm:h-[104px] w-auto max-w-none object-contain mix-blend-multiply select-none"
+              />
+            </span>
           </button>
 
           <nav
@@ -910,13 +917,13 @@ export default function App() {
                 onClick={() => setView(item.id)}
                 className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   view === item.id
-                    ? 'border-sky-400 text-white'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
+                    ? 'border-red-600 text-slate-900 font-semibold'
+                    : 'border-transparent text-slate-500 hover:text-slate-900'
                 }`}
               >
                 {item.label}
                 {typeof item.count === 'number' && item.count > 0 && (
-                  <span className="hidden sm:inline ml-1 text-slate-500 tabular-nums">
+                  <span className="hidden sm:inline ml-1 text-slate-400 tabular-nums font-normal">
                     ({item.count})
                   </span>
                 )}
@@ -1026,12 +1033,12 @@ export default function App() {
         {view === 'builder' && (
           <div className="space-y-5 pb-20">
             {/* Active ATIS summary header */}
-            <div className="pb-4 border-b border-[#1f2a37] flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div className="pb-4 border-b border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
               <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-white font-mono">
+                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 font-mono">
                   {autoHeader}
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-400 mt-0.5 font-mono tabular-nums">
+                <p className="text-xs sm:text-sm text-slate-600 mt-0.5 font-mono tabular-nums">
                   {metaSummary}
                 </p>
               </div>
@@ -1041,7 +1048,7 @@ export default function App() {
                     key={sc.id}
                     type="button"
                     onClick={() => handleLoadPreset(sc.preset, sc.label)}
-                    className="px-2.5 py-1.5 rounded-md bg-[#111820] hover:bg-slate-800 border border-[#253242] text-[11px] font-mono text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0"
+                    className="px-2.5 py-1.5 rounded-md bg-white hover:bg-slate-50 border border-slate-300 text-[11px] font-mono text-slate-700 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
                   >
                     {sc.label}
                   </button>
@@ -1052,15 +1059,15 @@ export default function App() {
             {/* Live GRF & MET validation alerts */}
             {validationIssues.length > 0 && (
               <div
-                className="rounded-xl bg-amber-500/10 border border-amber-500/35 p-3.5 space-y-1.5"
+                className="rounded-xl bg-amber-50 border border-amber-300 p-3.5 space-y-1.5"
                 role="alert"
               >
-                <div className="flex items-center gap-2 text-xs font-semibold text-amber-300 font-mono uppercase">
+                <div className="flex items-center gap-2 text-xs font-semibold text-amber-800 font-mono uppercase">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   {validationIssues.length}{' '}
                   {validationIssues.length === 1 ? 'advisory' : 'advisories'} detected
                 </div>
-                <ul className="space-y-0.5 text-xs text-amber-100/90 list-disc list-inside">
+                <ul className="space-y-0.5 text-xs text-amber-900 list-disc list-inside">
                   {validationIssues.map((issue) => (
                     <li key={issue.id}>{issue.message}</li>
                   ))}
@@ -1073,12 +1080,12 @@ export default function App() {
               {/* LEFT COLUMN: Station & Runway Condition */}
               <section className="lg:col-span-7 space-y-5">
                 {/* 1. Station, Mode, Letter, Time & Runway */}
-                <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 space-y-5">
+                <div className="rounded-xl bg-white border border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5 space-y-5">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-white font-mono">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-900 font-mono">
                       01. Aerodrome &amp; RWY in use
                     </h2>
-                    <span className="text-xs font-mono tabular-nums text-amber-300">
+                    <span className="text-xs font-mono tabular-nums font-semibold text-amber-700">
                       {activeAirport?.freq}
                     </span>
                   </div>
@@ -1087,7 +1094,7 @@ export default function App() {
                     <div className="md:col-span-7 min-w-0">
                       <label
                         htmlFor="airportSelect"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
                       >
                         Aerodrome (A–Z · {airportList.length})
                       </label>
@@ -1095,7 +1102,7 @@ export default function App() {
                         id="airportSelect"
                         value={form.icao}
                         onChange={(e) => handleSelectAirport(e.target.value)}
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2.5 text-sm font-medium focus:border-sky-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2.5 text-sm font-medium focus:bg-white focus:border-sky-600"
                       >
                         {airportList.map((ap) => (
                           <option key={ap.icao} value={ap.icao}>
@@ -1106,10 +1113,10 @@ export default function App() {
                     </div>
 
                     <div className="md:col-span-5">
-                      <span className="block text-xs font-medium text-slate-300 mb-1.5">
+                      <span className="block text-xs font-medium text-slate-700 mb-1.5">
                         ATIS mode
                       </span>
-                      <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0b1117] border border-[#253242]">
+                      <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 border border-slate-200">
                         {(['ARR', 'DEP'] as const).map((mode) => (
                           <button
                             key={mode}
@@ -1118,8 +1125,8 @@ export default function App() {
                             aria-pressed={form.opMode === mode}
                             className={`py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
                               form.opMode === mode
-                                ? 'bg-sky-500 text-slate-950'
-                                : 'text-slate-400 hover:text-slate-200'
+                                ? 'bg-sky-600 text-white shadow-sm'
+                                : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
                             {mode === 'ARR' ? 'Arrival (ARR)' : 'Departure (DEP)'}
@@ -1129,19 +1136,19 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#1f2a37]">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-200">
                     <div>
                       <div className="flex items-center justify-between mb-1.5 gap-2">
                         <label
                           htmlFor="infoLetter"
-                          className="text-xs font-medium text-slate-300"
+                          className="text-xs font-medium text-slate-700"
                         >
                           Info designator
                         </label>
                         <button
                           type="button"
                           onClick={handleCycleInfoLetter}
-                          className="text-[11px] font-medium text-sky-400 hover:text-sky-300 inline-flex items-center gap-1 whitespace-nowrap"
+                          className="text-[11px] font-medium text-sky-700 hover:text-sky-800 inline-flex items-center gap-1 whitespace-nowrap"
                           title="Advance to next NATO letter and update UTC time"
                         >
                           <SkipForward className="w-3 h-3" />
@@ -1152,7 +1159,7 @@ export default function App() {
                         id="infoLetter"
                         value={form.infoLetter}
                         onChange={(e) => updateForm({ infoLetter: e.target.value })}
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2.5 text-sm font-mono focus:border-sky-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2.5 text-sm font-mono focus:bg-white focus:border-sky-600"
                       >
                         {Object.entries(NATO_PHONETIC).map(([letter, word]) => (
                           <option key={letter} value={letter}>
@@ -1166,14 +1173,14 @@ export default function App() {
                       <div className="flex items-center justify-between mb-1.5 gap-2">
                         <label
                           htmlFor="obsTime"
-                          className="text-xs font-medium text-slate-300"
+                          className="text-xs font-medium text-slate-700"
                         >
                           Obs time (UTC)
                         </label>
                         <button
                           type="button"
                           onClick={handleUseCurrentUtc}
-                          className="text-[11px] font-medium text-sky-400 hover:text-sky-300 inline-flex items-center gap-1 whitespace-nowrap"
+                          className="text-[11px] font-medium text-sky-700 hover:text-sky-800 inline-flex items-center gap-1 whitespace-nowrap"
                         >
                           <Clock className="w-3 h-3" />
                           Set UTC
@@ -1192,7 +1199,7 @@ export default function App() {
                             })
                           }
                           placeholder="HHMM"
-                          className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2.5 pr-8 text-sm font-mono tabular-nums focus:border-sky-400"
+                          className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2.5 pr-8 text-sm font-mono tabular-nums focus:bg-white focus:border-sky-600"
                         />
                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-500">
                           Z
@@ -1203,7 +1210,7 @@ export default function App() {
                     <div>
                       <label
                         htmlFor="approachType"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
                       >
                         {form.opMode === 'ARR' ? 'Approach type' : 'Approach (ARR only)'}
                       </label>
@@ -1214,7 +1221,7 @@ export default function App() {
                         onChange={(e) =>
                           updateForm({ approachType: e.target.value as ApproachType })
                         }
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2.5 text-sm font-mono focus:border-sky-400 disabled:opacity-40"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2.5 text-sm font-mono focus:bg-white focus:border-sky-600 disabled:opacity-45 disabled:bg-slate-100"
                       >
                         {APPROACH_OPTIONS.map((opt) => (
                           <option key={opt.value} value={opt.value}>
@@ -1226,12 +1233,12 @@ export default function App() {
                   </div>
 
                   {/* Active runway selector — strictly scoped to selected airport */}
-                  <div className="space-y-2.5 pt-4 border-t border-[#1f2a37]">
+                  <div className="space-y-2.5 pt-4 border-t border-slate-200">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-slate-300">
+                      <span className="text-xs font-medium text-slate-700">
                         Runway in use ({activeAirport?.icao})
                       </span>
-                      <span className="text-[11px] font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                      <span className="text-[11px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
                         {activeAirportRunways.length}{' '}
                         {activeAirportRunways.length === 1 ? 'runway' : 'runways'} ·{' '}
                         {activeAirport?.spokenName} only
@@ -1248,8 +1255,8 @@ export default function App() {
                             aria-pressed={isSelected}
                             className={`px-3 py-1.5 rounded-md text-xs font-mono font-semibold border transition-colors whitespace-nowrap ${
                               isSelected
-                                ? 'bg-amber-500/15 border-amber-500/60 text-amber-300'
-                                : 'bg-[#0b1117] border-[#253242] text-slate-300 hover:text-white hover:border-slate-500'
+                                ? 'bg-amber-50 border-amber-400 text-amber-800 shadow-[0_1px_2px_rgba(217,119,6,0.12)]'
+                                : 'bg-white border-slate-300 text-slate-700 hover:text-slate-900 hover:border-slate-400'
                             }`}
                           >
                             RWY {rwy}
@@ -1260,18 +1267,18 @@ export default function App() {
                   </div>
 
                   {/* Live METAR fetch + Raw METAR paste */}
-                  <div className="space-y-2.5 pt-4 border-t border-[#1f2a37]">
+                  <div className="space-y-2.5 pt-4 border-t border-slate-200">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label
                         htmlFor="metarIcaoInput"
-                        className="text-xs font-medium text-slate-300"
+                        className="text-xs font-medium text-slate-700"
                       >
                         Live METAR auto-fill (ICAO)
                       </label>
                       <button
                         type="button"
                         onClick={() => setShowRawPaste((p) => !p)}
-                        className="text-[11px] font-mono text-sky-400 hover:text-sky-300"
+                        className="text-[11px] font-mono text-sky-700 hover:text-sky-800"
                       >
                         {showRawPaste ? 'Hide raw paste' : 'Paste raw METAR'}
                       </button>
@@ -1295,12 +1302,12 @@ export default function App() {
                           if (metarError) setMetarError(null);
                         }}
                         placeholder="VOHS"
-                        className="w-28 rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono uppercase tracking-wider focus:border-sky-400"
+                        className="w-28 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-sm font-mono uppercase tracking-wider focus:bg-white focus:border-sky-600"
                       />
                       <button
                         type="submit"
                         disabled={metarLoading}
-                        className="px-3.5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        className="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                       >
                         {metarLoading ? (
                           <>
@@ -1321,7 +1328,7 @@ export default function App() {
                             setMetarIcaoInput(form.icao);
                             setMetarError(null);
                           }}
-                          className="px-2.5 py-2 rounded-lg bg-[#0b1117] border border-[#253242] text-xs font-mono text-slate-400 hover:text-slate-200 transition-colors whitespace-nowrap shrink-0"
+                          className="px-2.5 py-2 rounded-lg bg-white border border-slate-300 text-xs font-mono text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
                         >
                           Use {form.icao}
                         </button>
@@ -1336,12 +1343,12 @@ export default function App() {
                           onChange={(e) => setRawMetarPaste(e.target.value)}
                           placeholder="VIDP 190340Z 27007KT 0800 R29R/0550 FG VV002 10/09 Q1017 NOSIG"
                           aria-label="Paste raw METAR or SPECI string"
-                          className="flex-1 rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-xs font-mono uppercase focus:border-sky-400"
+                          className="flex-1 rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-xs font-mono uppercase focus:bg-white focus:border-sky-600"
                         />
                         <button
                           type="button"
                           onClick={handleParseRawMetar}
-                          className="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0"
+                          className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
                         >
                           Parse &amp; Apply
                         </button>
@@ -1349,15 +1356,15 @@ export default function App() {
                     )}
 
                     {metarError && (
-                      <p className="text-xs text-rose-300" role="alert">
+                      <p className="text-xs text-rose-600" role="alert">
                         {metarError}
                       </p>
                     )}
 
                     {lastLiveMetar && (
-                      <div className="rounded-lg bg-[#0b1117] border border-sky-500/30 p-2.5 space-y-1">
+                      <div className="rounded-lg bg-sky-50/70 border border-sky-200 p-2.5 space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-mono text-sky-300 font-semibold">
+                          <span className="text-[11px] font-mono text-sky-800 font-semibold">
                             METAR {lastLiveMetar.icao}
                             {lastLiveMetar.obsTimeHHMM ? ` · ${lastLiveMetar.obsTimeHHMM}Z` : ''}
                             {lastLiveMetar.isVariableWind ? ' · VRB WIND' : ''}
@@ -1368,12 +1375,12 @@ export default function App() {
                             type="button"
                             onClick={() => setLastLiveMetar(null)}
                             aria-label="Dismiss raw METAR readout"
-                            className="p-0.5 rounded text-slate-400 hover:text-white transition-colors"
+                            className="p-0.5 rounded text-slate-500 hover:text-slate-900 transition-colors"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
                         </div>
-                        <p className="text-[11px] font-mono text-slate-300 break-words leading-relaxed">
+                        <p className="text-[11px] font-mono text-slate-700 break-words leading-relaxed">
                           {lastLiveMetar.rawOb}
                         </p>
                       </div>
@@ -1382,13 +1389,13 @@ export default function App() {
                 </div>
 
                 {/* 2. Runway Condition Report (RCR / GRF) */}
-                <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 space-y-5">
+                <div className="rounded-xl bg-white border border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5 space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div>
-                      <h2 className="text-xs font-semibold uppercase tracking-wider text-white font-mono">
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-900 font-mono">
                         02. Runway condition report (RCR / GRF)
                       </h2>
-                      <p className="text-xs text-slate-400 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         RWYCC, coverage, and contaminant per runway third
                       </p>
                     </div>
@@ -1396,14 +1403,14 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleApplyFirstThirdToAll}
-                        className="text-xs font-medium text-sky-400 hover:text-sky-300 whitespace-nowrap"
+                        className="text-xs font-medium text-sky-700 hover:text-sky-800 whitespace-nowrap"
                       >
                         Apply 1st third
                       </button>
                       <div className="flex items-center gap-1.5">
                         <label
                           htmlFor="rcrTime"
-                          className="text-xs text-slate-400 whitespace-nowrap"
+                          className="text-xs text-slate-600 whitespace-nowrap"
                         >
                           RCR time
                         </label>
@@ -1420,7 +1427,7 @@ export default function App() {
                               })
                             }
                             placeholder="HHMM"
-                            className="w-full rounded-md bg-[#0b1117] border border-[#253242] text-slate-100 px-2 py-1 pr-5 text-xs font-mono tabular-nums focus:border-amber-400"
+                            className="w-full rounded-md bg-slate-50 border border-slate-300 text-slate-900 px-2 py-1 pr-5 text-xs font-mono tabular-nums focus:bg-white focus:border-amber-600"
                           />
                           <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-500">
                             Z
@@ -1432,7 +1439,7 @@ export default function App() {
 
                   <RunwayConditionStrip runway={activeRunway} thirds={form.thirds} />
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-0 md:divide-x divide-[#1f2a37] pt-4 border-t border-[#1f2a37]">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-0 md:divide-x divide-slate-200 pt-4 border-t border-slate-200">
                     {form.thirds.map((third, i) => {
                       const idx = i as 0 | 1 | 2;
                       const depthAllowed = DEPTH_CONTAMINANTS.has(third.contam);
@@ -1444,10 +1451,10 @@ export default function App() {
                           }`}
                         >
                           <div className="flex items-baseline justify-between">
-                            <span className="text-xs font-semibold text-amber-300">
+                            <span className="text-xs font-semibold text-amber-700">
                               {THIRD_LABELS[idx].title}
                             </span>
-                            <span className="text-[11px] text-slate-400">
+                            <span className="text-[11px] text-slate-500">
                               {THIRD_LABELS[idx].role}
                             </span>
                           </div>
@@ -1456,12 +1463,12 @@ export default function App() {
                             <div className="flex items-center justify-between mb-1">
                               <label
                                 htmlFor={`t${idx + 1}Code`}
-                                className="block text-[11px] text-slate-400"
+                                className="block text-[11px] text-slate-600"
                               >
                                 RWYCC
                               </label>
                               <span
-                                className="text-[10px] font-mono text-slate-500"
+                                className="text-[10px] font-mono text-slate-400"
                                 title="Press keys 0–6 when focused to select instantly"
                               >
                                 0–6
@@ -1482,7 +1489,7 @@ export default function App() {
                                   handleUpdateThird(idx, { code: e.key });
                                 }
                               }}
-                              className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-2.5 py-2 text-xs font-mono focus:border-sky-400"
+                              className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-2.5 py-2 text-xs font-mono focus:bg-white focus:border-sky-600"
                             >
                               {RCR_SELECT_ORDER.map((val) => {
                                 const info = RCR_CODE_MAP.get(val);
@@ -1498,7 +1505,7 @@ export default function App() {
                           <div>
                             <label
                               htmlFor={`t${idx + 1}Cov`}
-                              className="block text-[11px] text-slate-400 mb-1"
+                              className="block text-[11px] text-slate-600 mb-1"
                             >
                               Coverage
                             </label>
@@ -1506,7 +1513,7 @@ export default function App() {
                               id={`t${idx + 1}Cov`}
                               value={third.cov}
                               onChange={(e) => handleUpdateThird(idx, { cov: e.target.value })}
-                              className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-2.5 py-2 text-xs font-mono focus:border-sky-400"
+                              className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-2.5 py-2 text-xs font-mono focus:bg-white focus:border-sky-600"
                             >
                               {COV_OPTIONS.map((cov) => (
                                 <option key={cov} value={cov}>
@@ -1519,7 +1526,7 @@ export default function App() {
                           <div>
                             <label
                               htmlFor={`t${idx + 1}Contam`}
-                              className="block text-[11px] text-slate-400 mb-1"
+                              className="block text-[11px] text-slate-600 mb-1"
                             >
                               Contaminant
                             </label>
@@ -1527,7 +1534,7 @@ export default function App() {
                               id={`t${idx + 1}Contam`}
                               value={third.contam}
                               onChange={(e) => handleUpdateThird(idx, { contam: e.target.value })}
-                              className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-2.5 py-2 text-xs focus:border-sky-400"
+                              className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-2.5 py-2 text-xs focus:bg-white focus:border-sky-600"
                             >
                               {CONTAM_OPTIONS.map((ct) => (
                                 <option key={ct} value={ct}>
@@ -1540,7 +1547,7 @@ export default function App() {
                           <div>
                             <label
                               htmlFor={`t${idx + 1}Depth`}
-                              className="block text-[11px] text-slate-400 mb-1"
+                              className="block text-[11px] text-slate-600 mb-1"
                             >
                               Depth (mm{depthAllowed ? ', opt.' : ' — NR'})
                             </label>
@@ -1553,7 +1560,7 @@ export default function App() {
                               value={third.depth}
                               onChange={(e) => handleUpdateThird(idx, { depth: e.target.value })}
                               placeholder={depthAllowed ? '04' : '—'}
-                              className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-2.5 py-2 text-xs font-mono tabular-nums focus:border-sky-400 disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-2.5 py-2 text-xs font-mono tabular-nums focus:bg-white focus:border-sky-600 disabled:opacity-45 disabled:bg-slate-100 disabled:cursor-not-allowed"
                             />
                           </div>
                         </div>
@@ -1566,17 +1573,17 @@ export default function App() {
               {/* RIGHT COLUMN: Wind, Visibility & MET */}
               <section className="lg:col-span-5 space-y-5">
                 {/* 3. Wind & Visibility */}
-                <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 space-y-5">
+                <div className="rounded-xl bg-white border border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5 space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-white font-mono">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-900 font-mono">
                       03. Surface wind &amp; visibility
                     </h2>
-                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={Boolean(form.windVariable)}
                         onChange={(e) => updateForm({ windVariable: e.target.checked })}
-                        className="rounded border-[#253242] accent-sky-500"
+                        className="rounded border-slate-300 accent-sky-600"
                       />
                       VRB wind
                     </label>
@@ -1588,7 +1595,7 @@ export default function App() {
                       <div className="flex items-center justify-between">
                         <label
                           htmlFor="windDirNum"
-                          className="text-xs font-medium text-slate-300"
+                          className="text-xs font-medium text-slate-700"
                         >
                           Direction (MAG)
                         </label>
@@ -1606,9 +1613,9 @@ export default function App() {
                                 windDir: Math.max(0, Math.min(360, Number(e.target.value) || 0)),
                               })
                             }
-                            className="w-16 rounded-md bg-[#0b1117] border border-[#253242] text-sky-300 text-center px-1.5 py-1 text-xs font-mono tabular-nums font-semibold disabled:opacity-40"
+                            className="w-16 rounded-md bg-slate-50 border border-slate-300 text-sky-700 text-center px-1.5 py-1 text-xs font-mono tabular-nums font-semibold focus:bg-white focus:border-sky-600 disabled:opacity-45 disabled:bg-slate-100"
                           />
-                          <span className="text-xs font-mono text-slate-400">°</span>
+                          <span className="text-xs font-mono text-slate-500">°</span>
                         </div>
                       </div>
                       <input
@@ -1629,7 +1636,7 @@ export default function App() {
                       <div className="flex items-center justify-between">
                         <label
                           htmlFor="windSpdNum"
-                          className="text-xs font-medium text-slate-300"
+                          className="text-xs font-medium text-slate-700"
                         >
                           Speed (KT)
                         </label>
@@ -1646,9 +1653,9 @@ export default function App() {
                                 windSpeed: Math.max(0, Math.min(80, Number(e.target.value) || 0)),
                               })
                             }
-                            className="w-16 rounded-md bg-[#0b1117] border border-[#253242] text-emerald-300 text-center px-1.5 py-1 text-xs font-mono tabular-nums font-semibold"
+                            className="w-16 rounded-md bg-slate-50 border border-slate-300 text-emerald-700 text-center px-1.5 py-1 text-xs font-mono tabular-nums font-semibold focus:bg-white focus:border-emerald-600"
                           />
-                          <span className="text-xs font-mono text-slate-400">KT</span>
+                          <span className="text-xs font-mono text-slate-500">KT</span>
                         </div>
                       </div>
                       <input
@@ -1668,7 +1675,7 @@ export default function App() {
                       <div className="flex items-center justify-between">
                         <label
                           htmlFor="windGustNum"
-                          className="text-xs font-medium text-slate-300"
+                          className="text-xs font-medium text-slate-700"
                         >
                           Gust (opt.)
                         </label>
@@ -1682,7 +1689,7 @@ export default function App() {
                         value={form.windGust ?? ''}
                         onChange={(e) => updateForm({ windGust: e.target.value })}
                         placeholder="e.g. 22"
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-1.5 text-xs font-mono tabular-nums focus:border-sky-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-1.5 text-xs font-mono tabular-nums focus:bg-white focus:border-sky-600"
                       />
                     </div>
                   </div>
@@ -1696,12 +1703,12 @@ export default function App() {
                   />
 
                   {/* Visibility & RVR */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#1f2a37] items-end">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-200 items-end">
                     <div className="sm:col-span-2 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <label
                           htmlFor="visKmNum"
-                          className="text-xs font-medium text-slate-300"
+                          className="text-xs font-medium text-slate-700"
                         >
                           Prevailing visibility
                         </label>
@@ -1718,10 +1725,10 @@ export default function App() {
                                 visKm: Math.max(0, Math.min(25, Number(e.target.value) || 0)),
                               })
                             }
-                            className="w-16 rounded-md bg-[#0b1117] border border-[#253242] text-slate-100 text-center px-1.5 py-1 font-semibold"
+                            className="w-16 rounded-md bg-slate-50 border border-slate-300 text-slate-900 text-center px-1.5 py-1 font-semibold focus:bg-white focus:border-amber-600"
                           />
-                          <span className="text-slate-400">km =</span>
-                          <span className="text-amber-300 font-semibold">
+                          <span className="text-slate-500">km =</span>
+                          <span className="text-amber-700 font-semibold">
                             {form.visKm >= 10 ? '9999 (10 KM+)' : `${visMeters}M`}
                           </span>
                         </div>
@@ -1741,7 +1748,7 @@ export default function App() {
                     <div>
                       <label
                         htmlFor="rvrMeters"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
                       >
                         RVR (m, opt.)
                       </label>
@@ -1754,15 +1761,15 @@ export default function App() {
                         value={form.rvrMeters ?? ''}
                         onChange={(e) => updateForm({ rvrMeters: e.target.value })}
                         placeholder="550"
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-xs font-mono tabular-nums focus:border-amber-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-xs font-mono tabular-nums focus:bg-white focus:border-amber-600"
                       />
                     </div>
                   </div>
                 </div>
 
                 {/* 4. Meteorological & Altimeter Parameters */}
-                <div className="rounded-xl bg-[#111820] border border-[#1f2a37] p-4 sm:p-5 space-y-4">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-white font-mono">
+                <div className="rounded-xl bg-white border border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5 space-y-4">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-900 font-mono">
                     04. MET, cloud, trend &amp; altimeter
                   </h2>
 
@@ -1770,7 +1777,7 @@ export default function App() {
                     <div>
                       <label
                         htmlFor="transLevel"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
                       >
                         Transition level
                       </label>
@@ -1780,14 +1787,14 @@ export default function App() {
                         value={form.transLevel}
                         onChange={(e) => updateForm({ transLevel: e.target.value })}
                         placeholder="FL80 or 70"
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono uppercase focus:border-sky-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-sm font-mono uppercase focus:bg-white focus:border-sky-600"
                       />
                     </div>
 
                     <div className="col-span-2">
                       <label
                         htmlFor="wxClouds"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
                       >
                         Present WX / cloud
                       </label>
@@ -1797,7 +1804,7 @@ export default function App() {
                         value={form.wxClouds}
                         onChange={(e) => updateForm({ wxClouds: e.target.value })}
                         placeholder="e.g. FG VV002 or CAVOK"
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono uppercase focus:border-sky-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-sm font-mono uppercase focus:bg-white focus:border-sky-600"
                       />
                     </div>
 
@@ -1813,8 +1820,8 @@ export default function App() {
                             aria-pressed={isActive}
                             className={`px-2 py-0.5 rounded border text-[11px] font-mono transition-colors ${
                               isActive
-                                ? 'bg-sky-500/20 border-sky-400/70 text-sky-200 font-semibold'
-                                : 'bg-[#0b1117] hover:bg-slate-800 border-[#253242] text-slate-300 hover:text-sky-300'
+                                ? 'bg-sky-600 border-sky-600 text-white font-semibold'
+                                : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700 hover:text-sky-800'
                             }`}
                           >
                             {tok}
@@ -1826,7 +1833,7 @@ export default function App() {
                     <div>
                       <label
                         htmlFor="tempC"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
                       >
                         Temp (°C)
                       </label>
@@ -1837,14 +1844,14 @@ export default function App() {
                         max={60}
                         value={form.tempC}
                         onChange={(e) => updateForm({ tempC: e.target.value })}
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono tabular-nums focus:border-sky-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-sm font-mono tabular-nums focus:bg-white focus:border-sky-600"
                       />
                     </div>
 
                     <div>
                       <label
                         htmlFor="dewPt"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
                       >
                         Dew pt (°C)
                       </label>
@@ -1855,14 +1862,14 @@ export default function App() {
                         max={60}
                         value={form.dewPt}
                         onChange={(e) => updateForm({ dewPt: e.target.value })}
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono tabular-nums focus:border-sky-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-sm font-mono tabular-nums focus:bg-white focus:border-sky-600"
                       />
                     </div>
 
                     <div>
                       <label
                         htmlFor="qnhHpa"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
                       >
                         QNH (hPa)
                       </label>
@@ -1873,14 +1880,14 @@ export default function App() {
                         max={1085}
                         value={form.qnhHpa}
                         onChange={(e) => updateForm({ qnhHpa: e.target.value })}
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono tabular-nums focus:border-sky-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-sm font-mono tabular-nums focus:bg-white focus:border-sky-600"
                       />
                     </div>
 
                     <div>
                       <label
                         htmlFor="qfeHpa"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
                       >
                         QFE (hPa, opt.)
                       </label>
@@ -1892,14 +1899,14 @@ export default function App() {
                         value={form.qfeHpa ?? ''}
                         onChange={(e) => updateForm({ qfeHpa: e.target.value })}
                         placeholder="950"
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono tabular-nums focus:border-sky-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-sm font-mono tabular-nums focus:bg-white focus:border-sky-600"
                       />
                     </div>
 
                     <div>
                       <label
                         htmlFor="atisTrend"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
                       >
                         Trend
                       </label>
@@ -1907,7 +1914,7 @@ export default function App() {
                         id="atisTrend"
                         value={form.trend ?? 'NOSIG'}
                         onChange={(e) => updateForm({ trend: e.target.value as AtisTrend })}
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono focus:border-sky-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-sm font-mono focus:bg-white focus:border-sky-600"
                       >
                         {TREND_OPTIONS.map((t) => (
                           <option key={t.value} value={t.value}>
@@ -1920,7 +1927,7 @@ export default function App() {
                     <div className="col-span-2 sm:col-span-1">
                       <label
                         htmlFor="remarks"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
                       >
                         Remarks / NOTAM
                       </label>
@@ -1930,7 +1937,7 @@ export default function App() {
                         value={form.remarks ?? ''}
                         onChange={(e) => updateForm({ remarks: e.target.value })}
                         placeholder="BIRDS IN VCNTY"
-                        className="w-full rounded-lg bg-[#0b1117] border border-[#253242] text-slate-100 px-3 py-2 text-sm font-mono uppercase focus:border-sky-400"
+                        className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-sm font-mono uppercase focus:bg-white focus:border-sky-600"
                       />
                     </div>
                   </div>
@@ -1943,21 +1950,21 @@ export default function App() {
 
       {/* Compact Sticky Bottom Preview Bar (Builder view only) */}
       {view === 'builder' && (
-        <div className="fixed bottom-0 inset-x-0 z-30 border-t border-[#1f2a37] bg-[#0b1117]/95 backdrop-blur">
+        <div className="fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur shadow-[0_-4px_12px_rgba(15,23,42,0.05)]">
           <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-3 sm:gap-4">
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
+              <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500">
                 <span className="uppercase tracking-wider">Live D-ATIS</span>
                 <span aria-hidden="true">·</span>
                 <span className="tabular-nums">{datisText.length} chars</span>
                 {(manualDatis !== null || manualSpoken !== null) && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="text-amber-300">Edited</span>
+                    <span className="text-amber-700 font-semibold">Edited</span>
                   </>
                 )}
               </div>
-              <p className="text-xs font-mono text-sky-300 truncate mt-0.5">
+              <p className="text-xs font-mono text-sky-800 truncate mt-0.5">
                 {datisText || 'Configure station and weather parameters above.'}
               </p>
             </div>
@@ -1965,7 +1972,7 @@ export default function App() {
             <button
               type="button"
               onClick={goToOutput}
-              className="min-h-[40px] px-4 sm:px-5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs sm:text-sm transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="min-h-[40px] px-4 sm:px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold text-xs sm:text-sm transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               Generate Output
               <ArrowRight className="w-4 h-4" />
