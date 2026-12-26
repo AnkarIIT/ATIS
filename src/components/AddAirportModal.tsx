@@ -115,7 +115,7 @@ export function AddAirportModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-xl p-6"
+        className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl bg-white border border-slate-200 shadow-xl p-5 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-5">
