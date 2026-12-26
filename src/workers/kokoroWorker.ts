@@ -38,6 +38,11 @@ type WorkerRequest =
   | {
       id: number;
       type: 'cancel';
+    }
+  | {
+      id: number;
+      // Seed caches + load the model without synthesizing (offline prep).
+      type: 'ensureModel';
     };
 
 let ttsPromise: Promise<KokoroTTS> | null = null;
@@ -285,6 +290,22 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
     if (cancelledIds.size > 128) {
       const oldest = cancelledIds.values().next().value;
       if (typeof oldest === 'number') cancelledIds.delete(oldest);
+    }
+    return;
+  }
+
+  if (msg.type === 'ensureModel') {
+    try {
+      await getOrLoadTts(msg.id);
+      if (cancelledIds.has(msg.id)) return;
+      self.postMessage({ id: msg.id, type: 'ready' });
+    } catch (err) {
+      if (cancelledIds.has(msg.id)) return;
+      self.postMessage({
+        id: msg.id,
+        type: 'error',
+        error: err instanceof Error ? err.message : 'Failed to load voice model.',
+      });
     }
     return;
   }
