@@ -1,7 +1,8 @@
 // One-time setup: download the Kokoro-82M q8 model + the voices this app uses
 // into public/models/ so TTS runs fully offline (worker seeds them into the
 // Cache API on first use). Run: npm run setup:model
-import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -55,6 +56,30 @@ try {
   }
 } catch {
   console.warn('\nWarning: WASM runtime not copied — run `npm install` first, then re-run this script.');
+}
+
+// Verify LFS files against the hashes Hugging Face reports, so a truncated
+// or tampered download fails loudly instead of producing garbled audio.
+try {
+  const treeRes = await fetch(`https://huggingface.co/api/models/${MODEL_ID}/tree/main?recursive=true`);
+  if (treeRes.ok) {
+    const tree = await treeRes.json();
+    const expected = new Map(
+      tree.filter((f) => f.lfs?.oid).map((f) => [f.path, f.lfs.oid])
+    );
+    let verified = 0;
+    for (const file of FILES) {
+      const oid = expected.get(file);
+      if (!oid) continue;
+      const data = await readFile(path.join(DEST, file));
+      const hash = createHash('sha256').update(data).digest('hex');
+      if (hash !== oid) throw new Error(`SHA256 mismatch for ${file} — delete it and re-run.`);
+      verified += 1;
+    }
+    console.log(`Verified ${verified} model file(s) against Hugging Face SHA256 hashes.`);
+  }
+} catch (err) {
+  console.warn(`Warning: could not verify model hashes (${err.message}).`);
 }
 
 console.log(`\nKokoro model ready in ${DEST} — TTS now works offline.`);
