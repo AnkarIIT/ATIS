@@ -37,6 +37,15 @@ describe('formatDatisText', () => {
     expect(formatDatisText(gustTooLow, DEFAULT_AIRPORTS.VIDP)).not.toContain('G08');
   });
 
+  it('appends extra runway RVRs to D-ATIS and spoken script', () => {
+    const f: AtisFormState = { ...PRESET_VIDP, extraRvr: 'R11L/1200, R09/800' };
+    const datis = formatDatisText(f, DEFAULT_AIRPORTS.VIDP);
+    expect(datis).toContain('R29R/0550 R11L/1200 R09/0800');
+    const spoken = formatSpokenScript(f, DEFAULT_AIRPORTS.VIDP);
+    expect(spoken).toContain('runway one one left runway visual range one thousand two hundred meters');
+    expect(spoken).toContain('runway zero niner runway visual range eight hundred meters');
+  });
+
   it('includes RVR padded and QFE when present', () => {
     const t = formatDatisText(PRESET_VIDP, DEFAULT_AIRPORTS.VIDP);
     expect(t).toContain('R29R/0550');
