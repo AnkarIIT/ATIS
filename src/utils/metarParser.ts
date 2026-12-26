@@ -325,9 +325,14 @@ function parseWindShearFromRaw(rawOb: string): string | null {
   return m ? `WINDSHEAR ${m[1].trim()}` : null;
 }
 
-function parseRvrFromRaw(rawOb: string): string | null {
-  const match = rawOb.toUpperCase().match(/\bR\d{2}[LRC]?\/[MP]?(\d{4})/);
-  return match ? match[1] : null;
+function parseRvrsFromRaw(rawOb: string): Array<{ runway: string; meters: string }> {
+  const results: Array<{ runway: string; meters: string }> = [];
+  const re = /\bR(\d{2}[LRC]?)\/[MP]?(\d{4})/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(rawOb.toUpperCase())) !== null) {
+    results.push({ runway: m[1], meters: m[2] });
+  }
+  return results;
 }
 
 export function parseLiveMetar(data: LiveMetarApiResponse): ParsedMetarResult {
@@ -355,9 +360,12 @@ export function parseLiveMetar(data: LiveMetarApiResponse): ParsedMetarResult {
     summaryFields.push('visibility');
   }
 
-  const rvr = parseRvrFromRaw(data.rawOb);
-  if (rvr) {
-    patch.rvrMeters = rvr;
+  const rvrs = parseRvrsFromRaw(data.rawOb);
+  if (rvrs.length > 0) {
+    patch.rvrMeters = rvrs[0].meters;
+    if (rvrs.length > 1) {
+      patch.extraRvr = rvrs.slice(1).map((e) => `R${e.runway}/${e.meters}`).join(', ');
+    }
     summaryFields.push('RVR');
   }
 
