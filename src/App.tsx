@@ -173,6 +173,8 @@ export default function App() {
   const [showRawPaste, setShowRawPaste] = useState(false);
   const [metarLoading, setMetarLoading] = useState(false);
   const [metarError, setMetarError] = useState<string | null>(null);
+  const [vatsimLoading, setVatsimLoading] = useState(false);
+  const [vatsimAtis, setVatsimAtis] = useState<{ callsign: string; lines: string[] } | null>(null);
   const [lastLiveMetar, setLastLiveMetar] = useState<{
     icao: string;
     rawOb: string;
@@ -825,6 +827,53 @@ export default function App() {
     }, 5 * 60 * 1000);
     return () => window.clearInterval(interval);
   }, [applyParsedMetar, pushToast]);
+
+  const handleImportVatsimAtis = useCallback(async () => {
+    const cleanIcao = metarIcaoInput.trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9]{3}$/.test(cleanIcao)) {
+      setMetarError('Enter a valid 4-character ICAO code first (e.g. LEIB, VIDP).');
+      return;
+    }
+    setVatsimLoading(true);
+    setMetarError(null);
+    try {
+      const res = await fetch(`/api/vatsim-atis?icao=${encodeURIComponent(cleanIcao)}`, {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      const data = (await res.json().catch(() => null)) as {
+        callsign?: string;
+        atisCode?: string | null;
+        text?: string[];
+        error?: string;
+      } | null;
+      if (!res.ok || !data || !Array.isArray(data.text) || data.text.length === 0) {
+        const msg = data?.error || `No VATSIM ATIS found for ${cleanIcao}.`;
+        setMetarError(msg);
+        pushToast(msg, 'warning');
+        return;
+      }
+      const lines = data.text;
+      const joined = lines.join(' ').replace(/\s+/g, ' ').trim();
+      setManualDatis(joined);
+      setManualSpoken(joined);
+      setStaleOverrideWarning(false);
+      setVatsimAtis({ callsign: data.callsign ?? `${cleanIcao}_ATIS`, lines });
+      const letter =
+        typeof data.atisCode === 'string' && /^[A-Z]$/.test(data.atisCode) ? data.atisCode : null;
+      const obsMatch = joined.match(/\b(\d{4})Z\b/);
+      setForm((prev) => ({
+        ...prev,
+        ...(letter ? { infoLetter: letter } : {}),
+        ...(obsMatch ? { obsTime: obsMatch[1] } : {}),
+      }));
+      pushToast(`Imported VATSIM ATIS ${data.callsign ?? cleanIcao} into Output. Edit text there if needed.`, 'success');
+    } catch {
+      setMetarError('Network error while reaching the VATSIM ATIS service.');
+    } finally {
+      setVatsimLoading(false);
+    }
+  }, [metarIcaoInput, pushToast]);
 
   const handleFetchMetar = useCallback(async () => {
     const cleanIcao = metarIcaoInput.trim().toUpperCase();
@@ -1495,6 +1544,25 @@ export default function App() {
                           Use {form.icao}
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => void handleImportVatsimAtis()}
+                        disabled={vatsimLoading}
+                        className="px-3.5 py-2 rounded-lg bg-white border border-emerald-600/60 text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        title="Import the live ATIS text published by this station on the VATSIM network"
+                      >
+                        {vatsimLoading ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            Importing...
+                          </>
+                        ) : (
+                          <>
+                            <CloudDownload className="w-3.5 h-3.5" />
+                            Import VATSIM ATIS
+                          </>
+                        )}
+                      </button>
                     </form>
 
                     {showRawPaste && (
@@ -1567,6 +1635,27 @@ export default function App() {
                         </div>
                         <p className="text-[11px] font-mono text-slate-700 break-words leading-relaxed">
                           {lastLiveMetar.rawOb}
+                        </p>
+                      </div>
+                    )}
+
+                    {vatsimAtis && (
+                      <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 p-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-mono text-emerald-800 font-semibold">
+                            VATSIM ATIS · {vatsimAtis.callsign} (loaded into Output as editable text)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setVatsimAtis(null)}
+                            aria-label="Dismiss VATSIM ATIS readout"
+                            className="p-0.5 rounded text-slate-500 hover:text-slate-900 transition-colors"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <p className="text-[11px] font-mono text-slate-700 break-words leading-relaxed whitespace-pre-wrap">
+                          {vatsimAtis.lines.join('\n')}
                         </p>
                       </div>
                     )}
