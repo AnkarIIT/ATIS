@@ -7,10 +7,18 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 const app = express();
 app.use(express.json({ limit: '100kb' }));
+
+// Cross-origin isolation enables SharedArrayBuffer → multi-threaded WASM
+// inference in the Kokoro worker (without it, synthesis runs on 1 thread).
+app.use((_req, res, next) => {
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+  next();
+});
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -212,7 +220,16 @@ async function startServer() {
     const parentDist = path.resolve(__dirname, '../dist');
     const distDir = fs.existsSync(localDist) ? localDist : parentDist;
     if (fs.existsSync(distDir)) {
-      app.use(express.static(distDir));
+      // SW/manifest/index must revalidate so new deploys take effect.
+      app.use(
+        express.static(distDir, {
+          setHeaders: (res, filePath) => {
+            if (/\/(sw\.js|manifest\.webmanifest|index\.html)$/.test(filePath)) {
+              res.setHeader('Cache-Control', 'no-cache');
+            }
+          },
+        })
+      );
       app.get('*', (_req, res) => {
         res.sendFile(path.join(distDir, 'index.html'));
       });
