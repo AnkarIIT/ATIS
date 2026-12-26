@@ -236,6 +236,85 @@ app.get('/api/vatsim-atis', async (req: Request, res: Response) => {
   }
 });
 
+// Simulator weather ingest: a companion bridge on the sim machine (MSFS
+// SimConnect, X-Plane plugin, or a script sending current conditions)
+// POSTs observed weather here; the builder pulls it with "Fetch simulator WX".
+interface SimWeather {
+  icao: string;
+  windDir: number | null;
+  windSpeed: number;
+  windGustKt?: number | null;
+  visKm?: number | null;
+  tempC?: number | null;
+  dewPt?: number | null;
+  qnhHpa?: number | null;
+  receivedAt: number;
+}
+let simWeather: SimWeather | null = null;
+const SIM_WEATHER_TTL_MS = 10 * 60_000;
+
+function numOrNull(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+app.post('/api/sim/weather', (req: Request, res: Response) => {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  if (isRateLimited(`sim:${ip}`, 60)) {
+    res.status(429).json({ error: 'Too many simulator weather posts.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const icao = typeof body.icao === 'string' ? body.icao.trim().toUpperCase() : '';
+  if (!/^[A-Z][A-Z0-9]{3}$/.test(icao)) {
+    res.status(400).json({ error: 'icao must be a 4-character ICAO code.' });
+    return;
+  }
+  const windSpeedRaw = numOrNull(body.windSpeedKt ?? body.windSpeed);
+  simWeather = {
+    icao,
+    windDir: numOrNull(body.windDir),
+    windSpeed: windSpeedRaw === null ? 0 : Math.max(0, Math.min(120, Math.round(windSpeedRaw))),
+    windGustKt: numOrNull(body.windGustKt),
+    visKm: numOrNull(body.visKm),
+    tempC: numOrNull(body.tempC),
+    dewPt: numOrNull(body.dewPt),
+    qnhHpa: numOrNull(body.qnhHpa),
+    receivedAt: Date.now(),
+  };
+  res.status(200).json({ ok: true, receivedAt: simWeather.receivedAt });
+});
+
+app.get('/api/sim/weather', (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const rawIcao = typeof req.query.icao === 'string' ? req.query.icao.trim().toUpperCase() : '';
+  if (!simWeather || simWeather.icao !== rawIcao || Date.now() - simWeather.receivedAt > SIM_WEATHER_TTL_MS) {
+    res.status(404).json({ error: `No simulator weather received for ${rawIcao || '(none given)'} in the last 10 minutes.` });
+    return;
+  }
+  const w = simWeather;
+  const now = new Date();
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  const obsTag = `${p2(now.getUTCDate())}${p2(now.getUTCHours())}${p2(now.getUTCMinutes())}Z`;
+  const dirTok = w.windSpeed === 0 ? '000' : w.windDir === null ? 'VRB' : String(Math.round(w.windDir)).padStart(3, '0');
+  const gustTok = w.windGustKt && w.windGustKt > w.windSpeed ? `G${String(Math.round(w.windGustKt)).padStart(2, '0')}` : '';
+  const visTok =
+    w.visKm === null || w.visKm === undefined
+      ? ''
+      : w.visKm >= 10
+        ? ' 9999'
+        : ` ${String(Math.round(w.visKm * 1000)).padStart(4, '0')}`;
+  const tdTok =
+    w.tempC !== null && w.tempC !== undefined && w.dewPt !== null && w.dewPt !== undefined
+      ? ` ${w.tempC < 0 ? 'M' : ''}${String(Math.abs(Math.round(w.tempC))).padStart(2, '0')}/${w.dewPt < 0 ? 'M' : ''}${String(Math.abs(Math.round(w.dewPt))).padStart(2, '0')}`
+      : '';
+  const qTok = w.qnhHpa ? ` Q${String(Math.round(w.qnhHpa)).padStart(4, '0')}` : '';
+  res.status(200).json({
+    icaoId: w.icao,
+    rawOb: `METAR ${w.icao} ${obsTag} ${dirTok}${String(w.windSpeed).padStart(2, '0')}${gustTok}KT${visTok}${tdTok}${qTok}`,
+    obsTime: Math.floor(w.receivedAt / 1000),
+  });
+});
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
   let viteClose: (() => Promise<void>) | null = null;
