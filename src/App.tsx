@@ -40,6 +40,7 @@ import {
   formatDatisText,
   formatSpokenScript,
   getCurrentUtcHHMM,
+  suggestRwycc,
   validateAtisForm,
 } from './utils/atisFormatter';
 import {
@@ -617,7 +618,11 @@ export default function App() {
         }
         if (patch.contam === 'DRY' && !patch.cov) {
           merged.cov = 'NR';
-          merged.code = '6';
+        }
+        // Auto-suggest RWYCC when contaminant (or its depth) changes; an
+        // explicit code in the same patch still wins (user override).
+        if ((patch.contam || patch.depth !== undefined) && patch.code === undefined) {
+          merged.code = suggestRwycc(merged.contam, merged.depth);
         }
         next[index] = merged;
         return { ...prev, thirds: next };
