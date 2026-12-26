@@ -139,7 +139,7 @@ export function BroadcastConsole({
   const wordCount = spokenText.trim() ? spokenText.trim().split(/\s+/).length : 0;
   const estSeconds =
     audioDuration > 0 && hasGeneratedAudio
-      ? Math.max(1, Math.round(audioDuration / rate))
+      ? Math.max(1, Math.round(audioDuration)) // blob already baked at TX speed
       : wordCount > 0
       ? Math.max(1, Math.round(wordCount / (2.5 * rate)))
       : 0;
