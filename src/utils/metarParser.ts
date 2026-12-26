@@ -318,6 +318,12 @@ function parseTrendFromRaw(rawOb: string): AtisFormState['trend'] | null {
   return null;
 }
 
+/** Wind shear group, e.g. "WS R29LDG" / "WS ALL RWY" — surfaces in remarks. */
+function parseWindShearFromRaw(rawOb: string): string | null {
+  const m = rawOb.toUpperCase().match(/\bWS\s+(ALL\s+RWY|R\d{2}[LRC]?(?:LDG|TKOF)?(?:\s+R\d{2}[LRC]?(?:LDG|TKOF)?)?)/);
+  return m ? `WINDSHEAR ${m[1].trim()}` : null;
+}
+
 function parseRvrFromRaw(rawOb: string): string | null {
   const match = rawOb.toUpperCase().match(/\bR\d{2}[LRC]?\/[MP]?(\d{4})/);
   return match ? match[1] : null;
@@ -377,6 +383,12 @@ export function parseLiveMetar(data: LiveMetarApiResponse): ParsedMetarResult {
   if (qnhHpa !== null) {
     patch.qnhHpa = qnhHpa;
     summaryFields.push('QNH');
+  }
+
+  const windShear = parseWindShearFromRaw(data.rawOb);
+  if (windShear) {
+    patch.remarks = windShear;
+    summaryFields.push('wind shear');
   }
 
   return {
