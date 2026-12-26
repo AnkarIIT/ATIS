@@ -71,6 +71,8 @@ interface BroadcastConsoleProps {
   onPlay: () => void;
   onPauseResume: () => void;
   onStop: () => void;
+  modelReady: boolean;
+  onEnsureVoiceModel: () => void;
 }
 
 function formatClock(sec: number): string {
@@ -125,6 +127,8 @@ export function BroadcastConsole({
   onPlay,
   onPauseResume,
   onStop,
+  modelReady,
+  onEnsureVoiceModel,
 }: BroadcastConsoleProps) {
   const [copiedTarget, setCopiedTarget] = useState<'datis' | 'spoken' | null>(null);
 
@@ -648,6 +652,28 @@ export function BroadcastConsole({
                 className="w-full range-amber"
               />
             </div>
+
+            {modelReady ? (
+              <p className="flex items-center gap-1.5 text-xs text-emerald-700">
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                Voice model cached on this device — TTS works fully offline.
+              </p>
+            ) : (
+              <button
+                type="button"
+                onClick={onEnsureVoiceModel}
+                disabled={speechStatus === 'LOADING'}
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-300 text-xs font-medium text-sky-700 inline-flex items-center justify-center gap-1.5 disabled:opacity-40"
+                title="Copy the bundled Kokoro voice model into this browser's cache so synthesis works without internet"
+              >
+                {speechStatus === 'LOADING' && activeAction === 'model' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                Download voice model for offline (~98MB, from this device)
+              </button>
+            )}
           </div>
 
           {/* Right: Synthesis Status & Playback Controls */}
