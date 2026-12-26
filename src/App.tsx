@@ -881,7 +881,7 @@ export default function App() {
         </div>
       )}
 
-<      {/* Responsive Header with FSTC Simulators Logo */}
+      {/* Responsive Header with FSTC Simulators Logo */}
       <header className="border-b border-slate-200 bg-white">
         <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 min-h-14 sm:h-16 py-2 sm:py-0 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 sm:gap-8">
           <button
