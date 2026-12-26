@@ -82,4 +82,15 @@ try {
   console.warn(`Warning: could not verify model hashes (${err.message}).`);
 }
 
+// Refresh the vendored lamejs MP3 encoder (loaded as a classic script at
+// runtime from /lame.min.js — the npm package's ESM entry is broken).
+try {
+  const lameRes = await fetch('https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js');
+  if (!lameRes.ok) throw new Error(`HTTP ${lameRes.status}`);
+  await writeFile(path.join(ROOT, 'public', 'lame.min.js'), Buffer.from(await lameRes.arrayBuffer()));
+  console.log('ok lame.min.js');
+} catch (err) {
+  console.warn(`Warning: could not refresh lame.min.js (${err.message}).`);
+}
+
 console.log(`\nKokoro model ready in ${DEST} — TTS now works offline.`);
