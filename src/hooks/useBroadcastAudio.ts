@@ -121,6 +121,17 @@ export function useBroadcastAudio({
   const blobCacheRef = useRef<Map<string, Blob>>(new Map());
   const previewUrlRef = useRef<string | null>(null);
   const activeUrlRef = useRef<string | null>(null);
+  // Streaming playback: worker posts each finished sentence before the full
+  // synthesis completes; we play segments in arrival order as they land.
+  interface StreamPlayback {
+    urls: string[];
+    index: number;
+    playing: boolean;
+    waiting: boolean;
+    complete: boolean;
+    fullUrl: string | null;
+  }
+  const streamRef = useRef<StreamPlayback | null>(null);
   const rateRef = useRef(rate);
   const onRecordHistoryRef = useRef(onRecordHistory);
 
@@ -171,6 +182,11 @@ export function useBroadcastAudio({
         URL.revokeObjectURL(previewUrlRef.current);
         previewUrlRef.current = null;
       }
+      const stream = streamRef.current;
+      if (stream) {
+        stream.urls.forEach((u) => URL.revokeObjectURL(u));
+        streamRef.current = null;
+      }
     };
   }, []);
 
@@ -184,7 +200,16 @@ export function useBroadcastAudio({
     setLastAudioUrl(cached);
   }, [currentAudioCacheKey]);
 
+  const clearStreamPlayback = useCallback(() => {
+    const stream = streamRef.current;
+    if (stream) {
+      stream.urls.forEach((u) => URL.revokeObjectURL(u));
+      streamRef.current = null;
+    }
+  }, []);
+
   const stopSpeech = useCallback(() => {
+    clearStreamPlayback();
     stopRequestedRef.current = true;
     if (loopTimerRef.current !== null) {
       window.clearTimeout(loopTimerRef.current);
@@ -201,7 +226,7 @@ export function useBroadcastAudio({
     setAudioCurrentTime(0);
     setActiveAction(null);
     setSpeechStatus('IDLE');
-  }, []);
+  }, [clearStreamPlayback]);
 
   const cacheAudioBlob = useCallback(
     (cacheKey: string, blob: Blob): string => {
@@ -339,6 +364,7 @@ export function useBroadcastAudio({
         abortControllerRef.current = null;
       }
       stopRequestedRef.current = false;
+      clearStreamPlayback();
       setAudioError(null);
       setActiveAction(isPreview ? 'preview' : autoPlay ? 'play' : 'generate');
 
@@ -364,6 +390,74 @@ export function useBroadcastAudio({
       setSynthesisProgress(null);
       setSpeechStatus('LOADING');
 
+      // Streaming playback: start speaking as soon as the first sentence is
+      // synthesized instead of waiting for the whole script (~tens of sec).
+      const useStreaming = autoPlay && !isPreview;
+      const streamState: StreamPlayback = {
+        urls: [], index: -1, playing: false, waiting: false, complete: false, fullUrl: null,
+      };
+      if (useStreaming) streamRef.current = streamState;
+      const isCurrentStream = () =>
+        useStreaming && streamRef.current === streamState &&
+        !controller.signal.aborted && !stopRequestedRef.current;
+      const finishStream = () => {
+        streamState.urls.forEach((u) => URL.revokeObjectURL(u));
+        streamState.urls = [];
+        if (streamRef.current === streamState) streamRef.current = null;
+        setActiveAction(null);
+        if (streamState.fullUrl && loopEnabledRef.current && !controller.signal.aborted && !stopRequestedRef.current) {
+          playAudioUrl(streamState.fullUrl, true);
+        } else {
+          setSpeechStatus('IDLE');
+        }
+      };
+      const playSegment = (idx: number) => {
+        if (!isCurrentStream()) return;
+        const url = streamState.urls[idx];
+        if (!url) { streamState.waiting = true; return; }
+        streamState.index = idx;
+        streamState.playing = true;
+        streamState.waiting = false;
+        if (audioRef.current) audioRef.current.pause();
+        activeUrlRef.current = url;
+        const audio = new Audio(url);
+        audio.playbackRate = Math.max(0.7, Math.min(1.4, rateRef.current));
+        audioRef.current = audio;
+        audio.onloadedmetadata = () => {
+          if (Number.isFinite(audio.duration)) setAudioDuration(audio.duration);
+        };
+        audio.ontimeupdate = () => {
+          if (audioRef.current === audio) setAudioCurrentTime(audio.currentTime);
+        };
+        audio.onplay = () => setSpeechStatus('SPEAKING');
+        audio.onpause = () => {
+          if (!audio.ended && isCurrentStream()) setSpeechStatus('PAUSED');
+        };
+        audio.onended = () => {
+          if (!isCurrentStream()) return;
+          setAudioCurrentTime(0);
+          if (streamState.index + 1 < streamState.urls.length) {
+            playSegment(streamState.index + 1);
+          } else if (!streamState.complete) {
+            streamState.waiting = true;
+          } else {
+            finishStream();
+          }
+        };
+        audio.onerror = () => {
+          if (!isCurrentStream()) return;
+          setAudioError('Unable to play streamed audio.');
+          setSpeechStatus('IDLE');
+          setActiveAction(null);
+        };
+        void audio.play().catch(() => {
+          if (!isCurrentStream()) return;
+          setAudioError('Audio playback was blocked by the browser. Click Play again.');
+          setSpeechStatus('IDLE');
+          setActiveAction(null);
+        });
+      };
+
       void synthesizeWithKokoro({
         text,
         voice: studioVoice,
@@ -374,6 +468,14 @@ export function useBroadcastAudio({
           setSynthesisLabel(update.message);
           setSynthesisProgress(update.progress);
         },
+        onSegment: useStreaming
+          ? (seg) => {
+              if (controller.signal.aborted || stopRequestedRef.current) return;
+              streamState.urls.push(URL.createObjectURL(seg.blob));
+              if (!streamState.playing) playSegment(0);
+              else if (streamState.waiting) playSegment(streamState.index + 1);
+            }
+          : undefined,
       })
         .then(async (blob) => {
           if (controller.signal.aborted || stopRequestedRef.current) return;
@@ -392,6 +494,10 @@ export function useBroadcastAudio({
 
           const url = cacheAudioBlob(cacheKey, blob);
           setLastAudioUrl(url);
+          if (useStreaming) {
+            streamState.fullUrl = url;
+            streamState.complete = true;
+          }
 
           void recordToHistory({
             opMode: form.opMode,
@@ -402,7 +508,14 @@ export function useBroadcastAudio({
           });
 
           if (autoPlay) {
-            playAudioUrl(url, true);
+            if (useStreaming && streamState.playing) {
+              // Segments are already speaking; finish when the last one ends.
+              if (streamState.waiting && streamState.index >= streamState.urls.length - 1) {
+                finishStream();
+              }
+            } else {
+              playAudioUrl(url, true);
+            }
           } else {
             setActiveAction(null);
             setSpeechStatus('IDLE');
@@ -413,6 +526,10 @@ export function useBroadcastAudio({
         })
         .catch((err: unknown) => {
           if (controller.signal.aborted || stopRequestedRef.current) return;
+          if (useStreaming && streamRef.current === streamState) {
+            streamState.urls.forEach((u) => URL.revokeObjectURL(u));
+            streamRef.current = null;
+          }
           abortControllerRef.current = null;
           setSynthesisProgress(null);
           setActiveAction(null);
@@ -435,6 +552,7 @@ export function useBroadcastAudio({
       playAudioUrl,
       cacheAudioBlob,
       recordToHistory,
+      clearStreamPlayback,
     ]
   );
 
