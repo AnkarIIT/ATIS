@@ -256,6 +256,47 @@ export async function parseHistoryBackupZip(
   return { entries, files };
 }
 
+// lamejs (MIT) is vendored as /lame.min.js and loaded as a classic script on
+// first MP3 export — its npm ESM entry relies on globals and fails bundled.
+let lameLoadPromise: Promise<void> | null = null;
+function loadLame(): Promise<void> {
+  const w = window as unknown as { lamejs?: { Mp3Encoder: unknown } };
+  if (w.lamejs?.Mp3Encoder) return Promise.resolve();
+  lameLoadPromise ??= new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = '/lame.min.js';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Failed to load MP3 encoder.'));
+    document.head.appendChild(script);
+  });
+  return lameLoadPromise;
+}
+
+export async function wavBlobToMp3Blob(wavBlob: Blob): Promise<Blob> {
+  const wav = parseWavBuffer(await wavBlob.arrayBuffer());
+  if (wav.numChannels !== 1) throw new Error('MP3 export expects mono audio.');
+  await loadLame();
+  const lamejs = (window as unknown as {
+    lamejs: {
+      Mp3Encoder: new (channels: number, sampleRate: number, kbps: number) => {
+        encodeBuffer(left: Int16Array): Int8Array | null;
+        flush(): Int8Array | null;
+      };
+    };
+  }).lamejs;
+  const pcm = wav.pcmData;
+  const samples = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 2));
+  const encoder = new lamejs.Mp3Encoder(1, wav.sampleRate, 128);
+  const parts: BlobPart[] = [];
+  for (let offset = 0; offset < samples.length; offset += 1152) {
+    const chunk = encoder.encodeBuffer(samples.subarray(offset, offset + 1152));
+    if (chunk && chunk.length) parts.push(chunk.buffer as ArrayBuffer);
+  }
+  const flushed = encoder.flush();
+  if (flushed && flushed.length) parts.push(flushed.buffer as ArrayBuffer);
+  return new Blob(parts, { type: 'audio/mpeg' });
+}
+
 export function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
