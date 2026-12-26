@@ -935,6 +935,39 @@ export default function App() {
     pushToast,
   ]);
 
+  // Keyboard shortcuts (ignored while typing in form fields):
+  // Space = play/pause (output), M = fetch METAR (builder), G = generate WAV (output)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === ' ') {
+        if (view !== 'output') return;
+        e.preventDefault();
+        if (audio.speechStatus === 'SPEAKING' || audio.speechStatus === 'PAUSED') {
+          audio.handlePauseResume();
+        } else {
+          audio.synthesizeAndPlay();
+        }
+      } else if (e.key === 'm' || e.key === 'M') {
+        if (view === 'builder') void handleFetchMetar();
+      } else if (e.key === 'g' || e.key === 'G') {
+        if (view === 'output') audio.handleGenerateOnly();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view, audio, handleFetchMetar]);
+
   const handleResetAllOverrides = useCallback(() => {
     setManualDatis(null);
     setManualSpoken(null);
