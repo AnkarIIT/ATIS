@@ -16,6 +16,7 @@ import {
   createAtisBatchZip,
   measureWavDurationSec,
   triggerBlobDownload,
+  wavBlobToMp3Blob,
 } from '../utils/audioBatch';
 import { disposeKokoroWorker, ensureKokoroModel, synthesizeWithKokoro } from '../utils/kokoroTts';
 
@@ -116,6 +117,7 @@ export function useBroadcastAudio({
   const [activeAction, setActiveAction] = useState<ActiveAudioAction>(null);
   const [modelReady, setModelReady] = useState(false);
   const modelBusyRef = useRef(false);
+  const [mp3Busy, setMp3Busy] = useState(false);
 
   const loopTimerRef = useRef<number | null>(null);
   const loopEnabledRef = useRef(loopEnabled);
@@ -788,6 +790,24 @@ export function useBroadcastAudio({
     pushToast(`Downloaded ${filename}`, 'success');
   }, [lastAudioUrl, activeAirport?.icao, form.icao, form.opMode, form.infoLetter, form.obsTime, isSpokenEdited, pushToast]);
 
+  const handleDownloadMp3 = useCallback(async () => {
+    const blob = blobCacheRef.current.get(currentAudioCacheKey);
+    if (!blob || mp3Busy) return;
+    setMp3Busy(true);
+    try {
+      const mp3 = await wavBlobToMp3Blob(blob);
+      const suffix = isSpokenEdited ? '_EDITED' : '';
+      const obsTime = (form.obsTime || '0000').padStart(4, '0').slice(0, 4);
+      const filename = `${activeAirport?.icao ?? form.icao}_${form.opMode}_INFO_${form.infoLetter}_${obsTime}Z${suffix}.mp3`;
+      triggerBlobDownload(mp3, filename);
+      pushToast(`Downloaded ${filename}`, 'success');
+    } catch {
+      pushToast('Unable to encode MP3.', 'warning');
+    } finally {
+      setMp3Busy(false);
+    }
+  }, [currentAudioCacheKey, mp3Busy, activeAirport?.icao, form.icao, form.opMode, form.infoLetter, form.obsTime, isSpokenEdited, pushToast]);
+
   return {
     studioVoice,
     setStudioVoice,
@@ -814,6 +834,8 @@ export function useBroadcastAudio({
     handlePauseResume,
     handleSeekAudio,
     handleDownloadAudio,
+    handleDownloadMp3,
+    mp3Busy,
     stopSpeech,
   };
 }
