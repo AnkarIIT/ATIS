@@ -197,12 +197,12 @@ export function AirportsView({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                <th className="py-3 px-4">ICAO</th>
-                <th className="py-3 px-4">Aerodrome (A–Z)</th>
-                <th className="py-3 px-4">ATIS Freq</th>
-                <th className="py-3 px-4">Runways</th>
-                <th className="py-3 px-4">Source</th>
-                <th className="py-3 px-4 text-right">Action</th>
+                <th className="py-3 px-3 sm:px-4">ICAO</th>
+                <th className="py-3 px-3 sm:px-4">Aerodrome (A–Z)</th>
+                <th className="py-3 px-3 sm:px-4 hidden sm:table-cell">ATIS Freq</th>
+                <th className="py-3 px-3 sm:px-4 hidden sm:table-cell">Runways</th>
+                <th className="py-3 px-3 sm:px-4 hidden lg:table-cell">Source</th>
+                <th className="py-3 px-3 sm:px-4 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-sm">
@@ -220,25 +220,25 @@ export function AirportsView({
                       key={ap.icao}
                       className="hover:bg-slate-50 transition-colors"
                     >
-                      <td className="py-3 px-4 font-mono font-semibold text-sky-700 whitespace-nowrap">
+                      <td className="py-3 px-3 sm:px-4 font-mono font-semibold text-sky-700 whitespace-nowrap">
                         {ap.icao}
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="text-slate-900 font-medium">{ap.spokenName}</div>
-                        <div className="text-xs text-slate-500 truncate max-w-xs">
+                      <td className="py-3 px-3 sm:px-4">
+                        <div className="text-slate-900 font-medium truncate max-w-[8.5rem] sm:max-w-none">{ap.spokenName}</div>
+                        <div className="text-xs text-slate-500 truncate max-w-[8.5rem] sm:max-w-xs">
                           {ap.displayName}
                         </div>
                       </td>
-                      <td className="py-3 px-4 font-mono tabular-nums text-amber-700 font-medium whitespace-nowrap">
+                      <td className="py-3 px-3 sm:px-4 font-mono tabular-nums text-amber-700 font-medium whitespace-nowrap hidden sm:table-cell">
                         {ap.freq}
                       </td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-700">
+                      <td className="py-3 px-3 sm:px-4 font-mono text-xs text-slate-700 hidden sm:table-cell">
                         {ap.runways.join(', ')}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
+                      <td className="py-3 px-3 sm:px-4 text-xs text-slate-500 whitespace-nowrap hidden lg:table-cell">
                         {ap.isCustom ? 'Local' : 'India Default'}
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
@@ -249,7 +249,7 @@ export function AirportsView({
                                 : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
                             }`}
                           >
-                            {isActive ? 'Active' : 'Load station'}
+                            {isActive ? 'Active' : (<><span className="sm:hidden">Load</span><span className="hidden sm:inline">Load station</span></>)}
                           </button>
 
                           {ap.isCustom && (
