@@ -49,6 +49,14 @@ describe('parseLiveMetar', () => {
     expect(r.patch.wxClouds).toBe('CAVOK');
   });
 
+  it('surfaces wind shear group into remarks', () => {
+    const r = parse('METAR VIDP 261330Z 27007KT 0800 FG VV002 10/09 Q1017 WS R29LDG');
+    expect(r.patch.remarks).toBe('WINDSHEAR R29LDG');
+    expect(r.summaryFields).toContain('wind shear');
+    const all = parse('METAR VABB 261330Z 28008KT CAVOK 30/19 Q1010 WS ALL RWY');
+    expect(all.patch.remarks).toBe('WINDSHEAR ALL RWY');
+  });
+
   it('calm wind zeroes direction', () => {
     const r = parse('METAR VIDP 261330Z 00000KT CAVOK 30/19 Q1010');
     expect(r.patch.windSpeed).toBe(0);
