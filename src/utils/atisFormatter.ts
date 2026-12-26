@@ -228,6 +228,32 @@ export function isValidUtcHHMM(raw: string): boolean {
   return hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59;
 }
 
+/** Suggest a RWYCC from contaminant (+ depth), per the GRF assessment table
+ *  already encoded in RCR_CODES descriptions. Depth >3mm on standing
+ *  water/slush/wet-or-dry snow drops the code to 2. */
+export function suggestRwycc(contam: string, depth: string): string {
+  switch (contam) {
+    case 'DRY':
+      return '6';
+    case 'WET':
+      return '5';
+    case 'FROST':
+    case 'COMPACTED SNOW':
+      return '4';
+    case 'ICE':
+      return '1';
+    case 'STANDING WATER':
+    case 'SLUSH':
+    case 'WET SNOW':
+    case 'DRY SNOW': {
+      const mm = parseInt(depth.trim(), 10);
+      return !Number.isNaN(mm) && mm > 3 ? '2' : '3';
+    }
+    default:
+      return '5';
+  }
+}
+
 export function validateAtisForm(form: AtisFormState): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
