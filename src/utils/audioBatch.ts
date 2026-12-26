@@ -1,4 +1,5 @@
-import JSZip from 'jszip';
+// JSZip is imported lazily inside createAtisBatchZip so the ~100KB zip
+// library stays out of the initial bundle (matters on mobile data).
 
 interface ParsedWav {
   numChannels: number;
@@ -170,6 +171,7 @@ export async function createAtisBatchZip(options: {
   } = options;
 
   const base = `${icao}_INFO_${infoLetter}_${obsTime}Z`;
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
 
   zip.file(`${icao}_ARR_INFO_${infoLetter}_${obsTime}Z.wav`, arrWav);
