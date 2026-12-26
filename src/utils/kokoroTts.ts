@@ -6,18 +6,27 @@ export interface KokoroProgressUpdate {
 
 interface WorkerResponse {
   id: number;
-  type: 'progress' | 'result' | 'error';
+  type: 'progress' | 'result' | 'error' | 'segment';
   phase?: KokoroProgressUpdate['phase'];
   progress?: number | null;
   message?: string;
   wavBuffer?: ArrayBuffer;
   error?: string;
+  index?: number;
+  total?: number;
+}
+
+export interface KokoroSegment {
+  index: number;
+  total: number;
+  blob: Blob;
 }
 
 interface PendingJob {
   resolve: (blob: Blob) => void;
   reject: (err: Error) => void;
   onProgress?: (update: KokoroProgressUpdate) => void;
+  onSegment?: (segment: KokoroSegment) => void;
 }
 
 let workerInstance: Worker | null = null;
@@ -42,6 +51,15 @@ function getWorker(): Worker {
           phase: msg.phase ?? 'synthesizing',
           progress: typeof msg.progress === 'number' ? msg.progress : null,
           message: msg.message ?? 'SYNTHESISING RTF AUDIO...',
+        });
+        return;
+      }
+
+      if (msg.type === 'segment' && msg.wavBuffer) {
+        job.onSegment?.({
+          index: typeof msg.index === 'number' ? msg.index : 0,
+          total: typeof msg.total === 'number' ? msg.total : 0,
+          blob: new Blob([msg.wavBuffer], { type: 'audio/wav' }),
         });
         return;
       }
@@ -73,8 +91,9 @@ export function synthesizeWithKokoro(options: {
   speed: number;
   signal?: AbortSignal;
   onProgress?: (update: KokoroProgressUpdate) => void;
+  onSegment?: (segment: KokoroSegment) => void;
 }): Promise<Blob> {
-  const { text, voice, speed, signal, onProgress } = options;
+  const { text, voice, speed, signal, onProgress, onSegment } = options;
 
   return new Promise<Blob>((resolve, reject) => {
     if (signal?.aborted) {
@@ -105,6 +124,7 @@ export function synthesizeWithKokoro(options: {
         reject(err);
       },
       onProgress,
+      onSegment,
     });
 
     worker.postMessage({
@@ -113,6 +133,7 @@ export function synthesizeWithKokoro(options: {
       text,
       voice,
       speed: Math.max(0.7, Math.min(1.4, speed)),
+      streamSegments: Boolean(onSegment),
     });
   });
 }
