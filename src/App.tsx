@@ -1174,6 +1174,8 @@ export default function App() {
             onGenerateAudio={audio.handleGenerateOnly}
             onBatchExport={(fmt) => void audio.handleBatchExport(fmt)}
             onDownloadAudio={audio.handleDownloadAudio}
+            onDownloadMp3={() => void audio.handleDownloadMp3()}
+            mp3Busy={audio.mp3Busy}
             onExportPdf={handleExportPdf}
             audioError={audio.audioError}
             onPreviewVoice={audio.handlePreviewVoice}
