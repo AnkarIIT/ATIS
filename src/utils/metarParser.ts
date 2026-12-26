@@ -80,7 +80,9 @@ function parseVisibilityKm(data: LiveMetarApiResponse): number | null {
     return 10;
   }
 
-  const metricMatch = raw.match(/(?:\b(?:KT|MPS)\b|\b\d{3}V\d{3}\b)\s+(\d{4})(?:\b|[A-Z]{2})/);
+  // Note: no leading \b before KT/MPS — in "27007KT" there is no word
+  // boundary between the speed digits and the unit, so \bKT never matches.
+  const metricMatch = raw.match(/(?:KT|MPS|\b\d{3}V\d{3}\b)\s+(\d{4})(?:\b|[A-Z]{2})/);
   if (metricMatch) {
     const meters = parseInt(metricMatch[1], 10);
     if (!Number.isNaN(meters)) {
