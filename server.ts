@@ -176,6 +176,66 @@ app.get('/api/metar', async (req: Request, res: Response) => {
   }
 });
 
+// VATSIM network ATIS: the public datafeed is one large JSON refreshed
+// ~every minute; cache it whole for 60s and answer per-station lookups.
+const VATSIM_FEED_TTL_MS = 60_000;
+let vatsimFeedCache: { expiresAt: number; payload: unknown } | null = null;
+
+app.get('/api/vatsim-atis', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  if (isRateLimited(`vatsim:${ip}`, 10)) {
+    res.status(429).json({ error: 'Too many VATSIM ATIS requests. Please wait a moment.' });
+    return;
+  }
+
+  const rawIcao = typeof req.query.icao === 'string' ? req.query.icao.trim().toUpperCase() : '';
+  if (!/^[A-Z][A-Z0-9]{3}$/.test(rawIcao)) {
+    res.status(400).json({ error: 'Enter a valid 4-character ICAO code.' });
+    return;
+  }
+
+  try {
+    if (!vatsimFeedCache || vatsimFeedCache.expiresAt <= Date.now()) {
+      const feedRes = await fetch('https://data.vatsim.net/v3/vatsim-data.json', {
+        headers: { Accept: 'application/json', 'User-Agent': 'ATIS-GRF-Studio/1.0' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!feedRes.ok) {
+        res.status(502).json({ error: `VATSIM datafeed returned HTTP ${feedRes.status}.` });
+        return;
+      }
+      vatsimFeedCache = {
+        expiresAt: Date.now() + VATSIM_FEED_TTL_MS,
+        payload: await feedRes.json(),
+      };
+    }
+    const feed = vatsimFeedCache.payload as { atis?: Array<Record<string, unknown>> };
+    const list = Array.isArray(feed.atis) ? feed.atis : [];
+    const station = list.find(
+      (a) => typeof a.callsign === 'string' && (a.callsign as string).toUpperCase().startsWith(`${rawIcao}_`)
+    );
+    if (!station) {
+      res.status(404).json({ error: `No ATIS station online for ${rawIcao} on VATSIM.` });
+      return;
+    }
+    res.status(200).json({
+      icaoId: rawIcao,
+      callsign: typeof station.callsign === 'string' ? station.callsign : `${rawIcao}_ATIS`,
+      frequency: typeof station.frequency === 'string' ? station.frequency : null,
+      atisCode: typeof station.atis_code === 'string' ? station.atis_code : null,
+      text: Array.isArray(station.text_atis)
+        ? (station.text_atis as unknown[]).filter((l): l is string => typeof l === 'string')
+        : [],
+      lastUpdated: typeof station.last_updated === 'string' ? station.last_updated : null,
+    });
+  } catch {
+    res.status(502).json({ error: 'Unable to reach the VATSIM datafeed right now.' });
+  }
+});
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
   let viteClose: (() => Promise<void>) | null = null;
