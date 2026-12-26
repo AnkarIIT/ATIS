@@ -69,6 +69,8 @@ export interface AtisFormState {
   windVariable?: boolean;
   visKm: number;
   rvrMeters?: string;
+  /** Additional runway RVRs beyond the active runway, e.g. "R27L/1200, R09R/0800". */
+  extraRvr?: string;
   transLevel: string;
   wxClouds: string;
   trend?: AtisTrend;
