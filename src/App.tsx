@@ -1182,6 +1182,8 @@ export default function App() {
             onChangeRate={audio.setRate}
             onToggleLoop={audio.toggleLoop}
             speechStatus={audio.speechStatus}
+            modelReady={audio.modelReady}
+            onEnsureVoiceModel={() => void audio.ensureVoiceModel()}
             onPlay={() => audio.synthesizeAndPlay()}
             onPauseResume={audio.handlePauseResume}
             onStop={audio.stopSpeech}
