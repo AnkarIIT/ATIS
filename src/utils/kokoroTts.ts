@@ -6,7 +6,7 @@ export interface KokoroProgressUpdate {
 
 interface WorkerResponse {
   id: number;
-  type: 'progress' | 'result' | 'error' | 'segment';
+  type: 'progress' | 'result' | 'error' | 'segment' | 'ready';
   phase?: KokoroProgressUpdate['phase'];
   progress?: number | null;
   message?: string;
@@ -66,7 +66,9 @@ function getWorker(): Worker {
 
       pendingJobs.delete(msg.id);
 
-      if (msg.type === 'result' && msg.wavBuffer) {
+      if (msg.type === 'ready') {
+        job.resolve(new Blob([], { type: 'audio/wav' })); // payload ignored by ensureKokoroModel
+      } else if (msg.type === 'result' && msg.wavBuffer) {
         job.resolve(new Blob([msg.wavBuffer], { type: 'audio/wav' }));
       } else {
         job.reject(new Error(msg.error || 'Kokoro voice synthesis failed.'));
@@ -135,6 +137,22 @@ export function synthesizeWithKokoro(options: {
       speed: Math.max(0.7, Math.min(1.4, speed)),
       streamSegments: Boolean(onSegment),
     });
+  });
+}
+
+/** Seed + load the model without synthesizing (offline prep button). */
+export function ensureKokoroModel(
+  onProgress?: (update: KokoroProgressUpdate) => void
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const id = ++requestCounter;
+    const worker = getWorker();
+    pendingJobs.set(id, {
+      resolve: () => resolve(),
+      reject,
+      onProgress,
+    });
+    worker.postMessage({ id, type: 'ensureModel' });
   });
 }
 
