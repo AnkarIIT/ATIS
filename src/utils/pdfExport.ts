@@ -352,7 +352,9 @@ export function exportAtisSummaryPdf(input: AtisPdfSummaryInput): { filename: st
     {
       label: 'PREVAILING VISIBILITY',
       value: visKm >= 10 ? '9999 (10 KM+)' : `${visMeters} M`,
-      sub: rvrStr ? `RVR ${rvrStr} M` : `${visKm.toFixed(1)} km`,
+      sub: rvrStr
+        ? `RVR ${rvrStr} M${form.extraRvr?.trim() ? ` · ${form.extraRvr.trim().toUpperCase()}` : ''}`
+        : `${visKm.toFixed(1)} km`,
     },
     {
       label: 'PRESENT WX / CLOUD',
