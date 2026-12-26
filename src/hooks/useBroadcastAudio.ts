@@ -139,6 +139,14 @@ export function useBroadcastAudio({
   rateRef.current = rate;
   onRecordHistoryRef.current = onRecordHistory;
 
+  // Blobs are synthesized AT the TX speed (baked into the WAV prosody), so
+  // live slider changes during playback apply as a ratio vs the baked speed.
+  const lastBakedSpeedRef = useRef(1);
+  const effectivePlaybackRate = useCallback((bakedSpeed: number) => {
+    const baked = bakedSpeed > 0 ? bakedSpeed : 1;
+    return Math.max(0.5, Math.min(2, rateRef.current / baked));
+  }, []);
+
   const handleChangeStudioLanguage = useCallback((lang: StudioLanguage) => {
     setStudioLanguage(lang);
     setStudioVoice((prev) => resolveSyncedKokoroVoice(prev, lang));
@@ -159,9 +167,9 @@ export function useBroadcastAudio({
 
   useEffect(() => {
     if (audioRef.current) {
-      audioRef.current.playbackRate = Math.max(0.7, Math.min(1.4, rate));
+      audioRef.current.playbackRate = effectivePlaybackRate(lastBakedSpeedRef.current);
     }
-  }, [rate]);
+  }, [rate, effectivePlaybackRate]);
 
   useEffect(() => {
     const cache = audioCacheRef.current;
@@ -191,8 +199,8 @@ export function useBroadcastAudio({
   }, []);
 
   const currentAudioCacheKey = useMemo(
-    () => `${spokenText.trim()}|kokoro:${studioVoice}`,
-    [spokenText, studioVoice]
+    () => `${spokenText.trim()}|kokoro:${studioVoice}|s${rate.toFixed(2)}`,
+    [spokenText, studioVoice, rate]
   );
 
   useEffect(() => {
@@ -250,13 +258,15 @@ export function useBroadcastAudio({
     [lastAudioUrl]
   );
 
-  const playAudioUrl = useCallback((objectUrl: string, allowLoop = true) => {
+  const playAudioUrl = useCallback((objectUrl: string, allowLoop = true, bakedSpeed?: number) => {
     if (audioRef.current) {
       audioRef.current.pause();
     }
+    const baked = bakedSpeed ?? lastBakedSpeedRef.current;
+    if (bakedSpeed !== undefined) lastBakedSpeedRef.current = bakedSpeed;
     activeUrlRef.current = objectUrl;
     const audio = new Audio(objectUrl);
-    audio.playbackRate = Math.max(0.7, Math.min(1.4, rateRef.current));
+    audio.playbackRate = effectivePlaybackRate(baked);
     audioRef.current = audio;
 
     audio.onloadedmetadata = () => {
@@ -282,7 +292,7 @@ export function useBroadcastAudio({
         loopTimerRef.current = window.setTimeout(() => {
           if (!stopRequestedRef.current && loopEnabledRef.current && audioRef.current === audio) {
             audio.currentTime = 0;
-            audio.playbackRate = Math.max(0.7, Math.min(1.4, rateRef.current));
+            audio.playbackRate = effectivePlaybackRate(baked);
             void audio.play().catch(() => {
               setSpeechStatus('IDLE');
               setActiveAction(null);
@@ -306,7 +316,7 @@ export function useBroadcastAudio({
       setSpeechStatus('IDLE');
       setAudioError('Audio playback was blocked by the browser. Click Play again.');
     });
-  }, []);
+  }, [effectivePlaybackRate]);
 
   const recordToHistory = useCallback(
     async (opts: {
@@ -368,13 +378,14 @@ export function useBroadcastAudio({
       setAudioError(null);
       setActiveAction(isPreview ? 'preview' : autoPlay ? 'play' : 'generate');
 
-      const cacheKey = `${text}|kokoro:${studioVoice}`;
+      const bakedSpeed = Math.max(0.7, Math.min(1.4, rateRef.current));
+      const cacheKey = `${text}|kokoro:${studioVoice}|s${bakedSpeed.toFixed(2)}`;
       if (!isPreview) {
         const cachedUrl = audioCacheRef.current.get(cacheKey);
         if (cachedUrl) {
           setLastAudioUrl(cachedUrl);
           if (autoPlay) {
-            playAudioUrl(cachedUrl, true);
+            playAudioUrl(cachedUrl, true, bakedSpeed);
           } else {
             setActiveAction(null);
             setSpeechStatus('IDLE');
@@ -406,7 +417,7 @@ export function useBroadcastAudio({
         if (streamRef.current === streamState) streamRef.current = null;
         setActiveAction(null);
         if (streamState.fullUrl && loopEnabledRef.current && !controller.signal.aborted && !stopRequestedRef.current) {
-          playAudioUrl(streamState.fullUrl, true);
+          playAudioUrl(streamState.fullUrl, true, bakedSpeed);
         } else {
           setSpeechStatus('IDLE');
         }
@@ -421,7 +432,7 @@ export function useBroadcastAudio({
         if (audioRef.current) audioRef.current.pause();
         activeUrlRef.current = url;
         const audio = new Audio(url);
-        audio.playbackRate = Math.max(0.7, Math.min(1.4, rateRef.current));
+        audio.playbackRate = effectivePlaybackRate(bakedSpeed);
         audioRef.current = audio;
         audio.onloadedmetadata = () => {
           if (Number.isFinite(audio.duration)) setAudioDuration(audio.duration);
@@ -461,7 +472,7 @@ export function useBroadcastAudio({
       void synthesizeWithKokoro({
         text,
         voice: studioVoice,
-        speed: 1.0,
+        speed: bakedSpeed,
         signal: controller.signal,
         onProgress: (update) => {
           if (controller.signal.aborted || stopRequestedRef.current) return;
@@ -488,7 +499,7 @@ export function useBroadcastAudio({
               URL.revokeObjectURL(previewUrlRef.current);
             }
             previewUrlRef.current = url;
-            playAudioUrl(url, false);
+            playAudioUrl(url, false, bakedSpeed);
             return;
           }
 
@@ -514,7 +525,7 @@ export function useBroadcastAudio({
                 finishStream();
               }
             } else {
-              playAudioUrl(url, true);
+              playAudioUrl(url, true, bakedSpeed);
             }
           } else {
             setActiveAction(null);
@@ -590,7 +601,8 @@ export function useBroadcastAudio({
       const depSpoken = formatSpokenScript(depForm, activeAirport);
 
       const getOrSynthesize = async (labelPrefix: 'ARR' | 'DEP', text: string): Promise<Blob> => {
-        const key = `${text.trim()}|kokoro:${studioVoice}`;
+        const bakedSpeed = Math.max(0.7, Math.min(1.4, rateRef.current));
+        const key = `${text.trim()}|kokoro:${studioVoice}|s${bakedSpeed.toFixed(2)}`;
         const existing = blobCacheRef.current.get(key);
         if (existing) {
           setSynthesisLabel(`${labelPrefix} · USING CACHED AUDIO`);
@@ -600,7 +612,7 @@ export function useBroadcastAudio({
         const blob = await synthesizeWithKokoro({
           text: text.trim(),
           voice: studioVoice,
-          speed: 1.0,
+          speed: bakedSpeed,
           signal: controller.signal,
           onProgress: (update) => {
             if (controller.signal.aborted || stopRequestedRef.current) return;
@@ -613,6 +625,7 @@ export function useBroadcastAudio({
         });
         const cachedUrl = cacheAudioBlob(key, blob);
         if (labelPrefix === form.opMode && !isSpokenEdited) {
+          lastBakedSpeedRef.current = bakedSpeed;
           setLastAudioUrl(cachedUrl);
         }
         return blob;
