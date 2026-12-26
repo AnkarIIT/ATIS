@@ -60,6 +60,8 @@ interface BroadcastConsoleProps {
   onGenerateAudio: () => void;
   onBatchExport: (format: 'zip' | 'wav') => void;
   onDownloadAudio: () => void;
+  onDownloadMp3: () => void;
+  mp3Busy: boolean;
   onExportPdf: () => void;
   audioError: string | null;
   onPreviewVoice: () => void;
@@ -116,6 +118,8 @@ export function BroadcastConsole({
   onGenerateAudio,
   onBatchExport,
   onDownloadAudio,
+  onDownloadMp3,
+  mp3Busy,
   onExportPdf,
   audioError,
   onPreviewVoice,
@@ -297,14 +301,26 @@ export function BroadcastConsole({
               )}
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={onDownloadAudio}
-              className="w-full sm:w-auto sm:self-start min-h-[42px] px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
-            >
-              <Download className="w-4 h-4" />
-              Download WAV
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onDownloadAudio}
+                className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              >
+                <Download className="w-4 h-4" />
+                Download WAV
+              </button>
+              <button
+                type="button"
+                onClick={onDownloadMp3}
+                disabled={mp3Busy}
+                className="min-h-[42px] px-4 py-2.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-emerald-700 font-semibold text-sm transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                title="Same broadcast encoded as MP3 (~128 kbps, much smaller to share)"
+              >
+                {mp3Busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                {mp3Busy ? 'Encoding MP3' : 'MP3'}
+              </button>
+            </div>
           )}
         </div>
 
