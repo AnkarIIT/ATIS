@@ -149,3 +149,49 @@ npm run clean
 | `IndexedDB` | `atis_history_db_v1` (`audio_blobs`) | Persisted `.wav` and `.pdf` file blobs |
 
 Clearing browser site data will remove custom airports, saved preferences, and local history recordings.
+
+---
+
+## Local install (npm package)
+
+Requirements: Node.js >= 18 aur internet (sirf pehli baar `npm install` ke liye;
+live METAR ke liye runtime par bhi internet chahiye).
+
+```bash
+# 1) Package tarball banao (build khud ho jayega — prepack script)
+npm install        # dev dependencies, ek baar
+npm run pack:local # atis-1.0.0.tgz banega
+
+# 2) Globally install karo
+npm install -g ./atis-1.0.0.tgz
+
+# 3) Chalao — browser auto-open hoga http://localhost:3000 par
+atis               # Ctrl+C se band
+atis --port 3100   # custom port
+atis --no-open     # browser mat kholo
+npm uninstall -g atis
+```
+
+Seedha folder se bhi install ho sakta hai (pehle `npm run build` chala lo):
+
+```bash
+npm install -g .
+atis
+```
+
+## App ki tarah install karo (Desktop / Mobile / Tablet)
+
+Ye ek **PWA (installable web app)** hai — ek hi codebase sab devices par chalta hai:
+
+- **Desktop (Chrome/Edge):** address bar mein *Install* icon → app alag window mein khulega, Start menu / taskbar par pin hoga.
+- **Android (Chrome):** menu → *Install app* / *Add to Home screen*.
+- **iPhone/iPad (Safari):** Share → *Add to Home Screen*.
+
+Install ke baad app offline bhi khulega (app shell cache hai; live METAR aur pehli baar TTS model download ke liye net chahiye). Browser ke hisaab se install prompt may differ.
+
+> **Zaroori:** PWA install sirf **secure context** mein hota hai — `http://localhost`
+> (is machine par) ya koi bhi **HTTPS** URL. Dusri device (phone/tablet) se same
+> Wi-Fi par `http://<pc-ip>:3000` khul jayegi aur app use ho jayega, lekin
+> install option ke liye site ko HTTPS par host karna padega.
+
+> Offline TTS ke liye pehle ek baar `npm run setup:model` chala lo — Kokoro model (~90MB) `public/models/` me aa jayega, uske baad voice generation bina internet ke chalegi.
