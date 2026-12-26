@@ -875,6 +875,38 @@ export default function App() {
     }
   }, [metarIcaoInput, pushToast]);
 
+  const handleFetchSimWeather = useCallback(async () => {
+    const cleanIcao = metarIcaoInput.trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9]{3}$/.test(cleanIcao)) {
+      setMetarError('Enter a valid 4-character ICAO code first.');
+      return;
+    }
+    setMetarError(null);
+    try {
+      const res = await fetch(`/api/sim/weather?icao=${encodeURIComponent(cleanIcao)}`, {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      const data = (await res.json().catch(() => null)) as { rawOb?: string; error?: string } | null;
+      if (!res.ok || !data || typeof data.rawOb !== 'string') {
+        const msg =
+          data?.error ||
+          `No simulator weather received for ${cleanIcao}. Start the sim bridge sender first.`;
+        setMetarError(msg);
+        pushToast(msg, 'warning');
+        return;
+      }
+      const parsed = parseRawMetarText(data.rawOb, cleanIcao);
+      if (!parsed) {
+        setMetarError('Simulator weather payload could not be parsed.');
+        return;
+      }
+      applyParsedMetar(parsed, false);
+    } catch {
+      setMetarError('Network error while reading simulator weather.');
+    }
+  }, [metarIcaoInput, applyParsedMetar, pushToast]);
+
   const handleFetchMetar = useCallback(async () => {
     const cleanIcao = metarIcaoInput.trim().toUpperCase();
     if (!/^[A-Z][A-Z0-9]{3}$/.test(cleanIcao)) {
@@ -1562,6 +1594,15 @@ export default function App() {
                             Import VATSIM ATIS
                           </>
                         )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleFetchSimWeather()}
+                        className="px-3.5 py-2 rounded-lg bg-white border border-sky-600/60 text-sky-700 hover:bg-sky-50 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        title="Use weather sent to this server by a simulator bridge (SimConnect / X-Plane / sender script) in the last 10 minutes"
+                      >
+                        <CloudDownload className="w-3.5 h-3.5" />
+                        Fetch simulator WX
                       </button>
                     </form>
 
