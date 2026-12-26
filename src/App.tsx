@@ -57,7 +57,6 @@ import {
   putHistoryFileBlob,
   saveHistoryMetadata,
 } from './utils/historyStore';
-import { exportAtisSummaryPdf } from './utils/pdfExport';
 import { useBroadcastAudio } from './hooks/useBroadcastAudio';
 import { AddAirportModal } from './components/AddAirportModal';
 import { AirportsView } from './components/AirportsView';
@@ -753,8 +752,10 @@ export default function App() {
     setShowRawPaste(false);
   }, [rawMetarPaste, activeAirport?.icao, form.icao, applyParsedMetar]);
 
-  const handleExportPdf = useCallback(() => {
+  const handleExportPdf = useCallback(async () => {
     try {
+      // Lazy: keeps jsPDF (~350KB) out of the initial bundle / mobile first load.
+      const { exportAtisSummaryPdf } = await import('./utils/pdfExport');
       const { filename, blob } = exportAtisSummaryPdf({
         form: effectiveForm,
         airport: activeAirport,
@@ -850,7 +851,7 @@ export default function App() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="min-h-dvh bg-slate-50 text-slate-900 flex flex-col">
       {/* Non-blocking offline notice bar */}
       {!isOnline && (
         <div
@@ -880,9 +881,9 @@ export default function App() {
         </div>
       )}
 
-      {/* Responsive Header with FSTC Simulators Logo */}
+<      {/* Responsive Header with FSTC Simulators Logo */}
       <header className="border-b border-slate-200 bg-white">
-        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 min-h-14 sm:h-16 py-2 sm:py-0 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 sm:gap-8">
           <button
             type="button"
             onClick={() => setView('builder')}
@@ -899,7 +900,7 @@ export default function App() {
           </button>
 
           <nav
-            className="flex items-center gap-3.5 sm:gap-6 text-xs sm:text-sm font-medium overflow-x-auto no-scrollbar"
+            className="flex items-center gap-3.5 sm:gap-6 text-xs sm:text-sm font-medium overflow-x-auto no-scrollbar w-full order-3 sm:order-none sm:w-auto justify-between sm:justify-start"
             aria-label="Primary"
           >
             {(
