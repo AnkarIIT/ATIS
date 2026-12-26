@@ -1,5 +1,6 @@
 import {
   Download,
+  FileArchive,
   FileText,
   GitCompare,
   History,
@@ -7,9 +8,10 @@ import {
   RotateCcw,
   Square,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type { AtisHistoryEntry, OpMode } from '../types/atis';
 
 interface HistoryLogPanelProps {
@@ -24,6 +26,8 @@ interface HistoryLogPanelProps {
   onLoadEntry: (entry: AtisHistoryEntry) => void;
   onDeleteEntry: (id: string) => void;
   onClearAll: () => void;
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => void;
   onGoToOutput: () => void;
 }
 
@@ -103,8 +107,16 @@ export function HistoryLogPanel({
   onLoadEntry,
   onDeleteEntry,
   onClearAll,
+  onExportBackup,
+  onImportBackup,
   onGoToOutput,
 }: HistoryLogPanelProps) {
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+  const handleImportFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) onImportBackup(file);
+  };
   const [filterMode, setFilterMode] = useState<'ALL' | OpMode>('ALL');
   const [filterType, setFilterType] = useState<'ALL' | 'WAV' | 'PDF'>('ALL');
   const [query, setQuery] = useState('');
@@ -212,6 +224,36 @@ export function HistoryLogPanel({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".zip,application/zip"
+              onChange={handleImportFile}
+              className="hidden"
+              aria-label="Import history backup ZIP"
+            />
+            <button
+              type="button"
+              onClick={onExportBackup}
+              disabled={entries.length === 0}
+              className="px-3 py-1.5 rounded-md text-xs font-medium text-sky-300 hover:text-sky-200 hover:bg-slate-800/70 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40"
+              title="Download a ZIP backup of all history entries and their audio/PDF files"
+            >
+              <FileArchive className="w-3.5 h-3.5" />
+              Export backup
+            </button>
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="px-3 py-1.5 rounded-md text-xs font-medium text-emerald-300 hover:text-emerald-200 hover:bg-slate-800/70 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+              title="Restore history entries from a backup ZIP"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Import backup
+            </button>
           </div>
 
           {entries.length > 0 && (
