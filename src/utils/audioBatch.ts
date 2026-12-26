@@ -1,5 +1,6 @@
 // JSZip is imported lazily inside createAtisBatchZip so the ~100KB zip
 // library stays out of the initial bundle (matters on mobile data).
+import type { AtisHistoryEntry } from '../types/atis';
 
 interface ParsedWav {
   numChannels: number;
@@ -196,6 +197,63 @@ export async function createAtisBatchZip(options: {
   );
 
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
+}
+
+const HISTORY_BACKUP_APP = 'atis-history-backup';
+
+export async function createHistoryBackupZip(
+  entries: AtisHistoryEntry[],
+  getBlob: (id: string, kind: 'wav' | 'pdf') => Promise<Blob | null>
+): Promise<Blob> {
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+  for (const entry of entries) {
+    if (entry.hasAudio) {
+      const blob = await getBlob(entry.id, 'wav');
+      if (blob) zip.file(`files/${entry.id}.wav`, blob);
+    }
+    if (entry.hasPdf) {
+      const blob = await getBlob(entry.id, 'pdf');
+      if (blob) zip.file(`files/${entry.id}.pdf`, blob);
+    }
+  }
+  zip.file(
+    'metadata.json',
+    JSON.stringify(
+      { app: HISTORY_BACKUP_APP, version: 1, exportedAt: new Date().toISOString(), entries },
+      null,
+      2
+    )
+  );
+  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
+}
+
+export async function parseHistoryBackupZip(
+  file: Blob
+): Promise<{ entries: AtisHistoryEntry[]; files: Map<string, Blob> }> {
+  const { default: JSZip } = await import('jszip');
+  const zip = await JSZip.loadAsync(file);
+  const metaFile = zip.file('metadata.json');
+  if (!metaFile) throw new Error('Not an ATIS history backup (metadata.json missing).');
+  const meta = JSON.parse(await metaFile.async('string')) as { app?: string; entries?: unknown };
+  if (meta.app !== HISTORY_BACKUP_APP) {
+    throw new Error('Not an ATIS history backup (unrecognized metadata).');
+  }
+  const rawEntries = Array.isArray(meta.entries) ? meta.entries : [];
+  const entries = rawEntries.filter(
+    (item): item is AtisHistoryEntry =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      typeof (item as AtisHistoryEntry).id === 'string' &&
+      typeof (item as AtisHistoryEntry).datisText === 'string' &&
+      typeof (item as AtisHistoryEntry).spokenText === 'string'
+  );
+  const files = new Map<string, Blob>();
+  for (const [path, entry] of Object.entries(zip.files)) {
+    if (entry.dir || !path.startsWith('files/')) continue;
+    files.set(path.slice('files/'.length), await entry.async('blob'));
+  }
+  return { entries, files };
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
