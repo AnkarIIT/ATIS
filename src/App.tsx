@@ -43,6 +43,7 @@ import {
   validateAtisForm,
 } from './utils/atisFormatter';
 import {
+  formatObsAge,
   parseLiveMetar,
   parseRawMetarText,
   type LiveMetarApiResponse,
@@ -171,10 +172,18 @@ export default function App() {
     icao: string;
     rawOb: string;
     obsTimeHHMM: string | null;
+    obsDate: Date | null;
     isVariableWind: boolean;
     gustKt: number | null;
     cached?: boolean;
   } | null>(null);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const lastLiveMetarRef = useRef(lastLiveMetar);
+  lastLiveMetarRef.current = lastLiveMetar;
+  const manualEditedRef = useRef(false);
+  manualEditedRef.current = manualDatis !== null || manualSpoken !== null;
+  const metarLoadingRef = useRef(false);
+  metarLoadingRef.current = metarLoading;
 
   const [historyEntries, setHistoryEntries] = useState<AtisHistoryEntry[]>(() =>
     loadHistoryMetadata()
@@ -687,6 +696,7 @@ export default function App() {
         icao: parsed.icao,
         rawOb: parsed.rawOb,
         obsTimeHHMM: parsed.obsTimeHHMM,
+        obsDate: parsed.obsDate,
         isVariableWind: parsed.isVariableWind,
         gustKt: parsed.gustKt,
         cached,
@@ -703,6 +713,47 @@ export default function App() {
     },
     [manualDatis, manualSpoken, pushToast]
   );
+
+  // Keep the METAR age badge ticking, and silently poll for a newer report
+  // every 5 min. Auto-apply is skipped while the user has manual text edits.
+  useEffect(() => {
+    const tick = window.setInterval(() => setNowTick(Date.now()), 60000);
+    return () => window.clearInterval(tick);
+  }, []);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      void (async () => {
+        const last = lastLiveMetarRef.current;
+        if (!last || metarLoadingRef.current || document.hidden || !navigator.onLine) return;
+        try {
+          const res = await fetch(`/api/metar?icao=${encodeURIComponent(last.icao)}`, {
+            method: 'GET',
+            cache: 'no-store',
+          });
+          const data = (await res.json().catch(() => null)) as
+            | (LiveMetarApiResponse & { error?: string })
+            | null;
+          if (!res.ok || !data || typeof data.rawOb !== 'string') return;
+          const parsed = parseLiveMetar(data);
+          const prevObs = lastLiveMetarRef.current;
+          if (!prevObs) return;
+          const isNewer =
+            parsed.obsDate !== null &&
+            (prevObs.obsDate === null || parsed.obsDate.getTime() > prevObs.obsDate.getTime());
+          if (!isNewer) return;
+          if (manualEditedRef.current) {
+            pushToast(`New METAR available for ${parsed.icao} — tap Fetch METAR to update.`, 'warning');
+          } else {
+            applyParsedMetar(parsed, Boolean(data.cached));
+          }
+        } catch {
+          // Silent: auto-refresh must never surface errors.
+        }
+      })();
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, [applyParsedMetar, pushToast]);
 
   const handleFetchMetar = useCallback(async () => {
     const cleanIcao = metarIcaoInput.trim().toUpperCase();
@@ -1371,6 +1422,29 @@ export default function App() {
                             {lastLiveMetar.isVariableWind ? ' · VRB WIND' : ''}
                             {lastLiveMetar.gustKt ? ` · GUST ${lastLiveMetar.gustKt}KT` : ''}
                             {lastLiveMetar.cached ? ' · CACHED' : ''}
+                            {(() => {
+                              const ageMs = lastLiveMetar.obsDate
+                                ? nowTick - lastLiveMetar.obsDate.getTime()
+                                : null;
+                              if (ageMs === null || ageMs < 0) return null;
+                              const stale = ageMs > 90 * 60000;
+                              const aging = ageMs > 45 * 60000;
+                              return (
+                                <span
+                                  className={`ml-1.5 rounded px-1 py-px ${
+                                    stale
+                                      ? 'bg-rose-600 text-white'
+                                      : aging
+                                      ? 'bg-amber-500 text-white'
+                                      : 'bg-emerald-600 text-white'
+                                  }`}
+                                  title="Age of this METAR observation"
+                                >
+                                  {stale ? 'STALE · ' : ''}
+                                  {formatObsAge(ageMs)}
+                                </span>
+                              );
+                            })()}
                           </span>
                           <button
                             type="button"
