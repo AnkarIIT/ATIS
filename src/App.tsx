@@ -48,7 +48,11 @@ import {
   parseRawMetarText,
   type LiveMetarApiResponse,
 } from './utils/metarParser';
-import { triggerBlobDownload } from './utils/audioBatch';
+import {
+  createHistoryBackupZip,
+  parseHistoryBackupZip,
+  triggerBlobDownload,
+} from './utils/audioBatch';
 import {
   HISTORY_MAX_ITEMS,
   clearHistoryBlobs,
@@ -399,6 +403,68 @@ export default function App() {
     saveHistoryMetadata([]);
     pushToast('Cleared history log.');
   }, [stopHistoryReplay, pushToast]);
+
+  const handleExportHistoryBackup = useCallback(async () => {
+    if (historyEntries.length === 0) {
+      pushToast('History is empty — nothing to back up.', 'warning');
+      return;
+    }
+    try {
+      const blob = await createHistoryBackupZip(historyEntries, (id, kind) =>
+        getHistoryFileBlob(id, kind)
+      );
+      const stamp = new Date().toISOString().slice(0, 10);
+      const filename = `atis_history_backup_${stamp}.zip`;
+      triggerBlobDownload(blob, filename);
+      pushToast(`Exported history backup ${filename} (${historyEntries.length} entries).`, 'success');
+    } catch {
+      pushToast('Unable to create history backup.', 'warning');
+    }
+  }, [historyEntries, pushToast]);
+
+  const handleImportHistoryBackup = useCallback(
+    async (file: File) => {
+      let parsed: Awaited<ReturnType<typeof parseHistoryBackupZip>>;
+      try {
+        parsed = await parseHistoryBackupZip(file);
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'Unable to read backup file.', 'warning');
+        return;
+      }
+      if (parsed.entries.length === 0) {
+        pushToast('No valid history entries found in that backup file.', 'warning');
+        return;
+      }
+      const existingIds = new Set(historyEntries.map((e) => e.id));
+      const fresh = parsed.entries.filter((e) => !existingIds.has(e.id));
+      const merged = [...historyEntries, ...fresh]
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, HISTORY_MAX_ITEMS);
+      const keptIds = new Set(merged.map((e) => e.id));
+      // Persist blobs for imported entries that survived the cap, then drop
+      // blobs of anything pushed out.
+      for (const entry of fresh) {
+        if (!keptIds.has(entry.id)) continue;
+        const wav = parsed.files.get(`${entry.id}.wav`);
+        if (wav) await putHistoryFileBlob(entry.id, 'wav', wav);
+        const pdf = parsed.files.get(`${entry.id}.pdf`);
+        if (pdf) await putHistoryFileBlob(entry.id, 'pdf', pdf);
+      }
+      for (const entry of [...historyEntries, ...fresh]) {
+        if (!keptIds.has(entry.id)) void deleteHistoryEntryBlobs(entry.id);
+      }
+      setHistoryEntries(merged);
+      saveHistoryMetadata(merged);
+      const keptFresh = fresh.filter((e) => keptIds.has(e.id)).length;
+      pushToast(
+        keptFresh > 0
+          ? `Imported ${keptFresh} history ${keptFresh === 1 ? 'entry' : 'entries'}.`
+          : 'Backup contained only duplicates or entries beyond the 30-entry cap.',
+        keptFresh > 0 ? 'success' : 'warning'
+      );
+    },
+    [historyEntries, pushToast]
+  );
 
   useEffect(() => {
     return () => {
@@ -1024,6 +1090,8 @@ export default function App() {
             onLoadEntry={handleLoadHistoryEntry}
             onDeleteEntry={handleDeleteHistoryEntry}
             onClearAll={handleClearHistory}
+            onExportBackup={() => void handleExportHistoryBackup()}
+            onImportBackup={(file) => void handleImportHistoryBackup(file)}
             onGoToOutput={goToOutput}
           />
         )}
