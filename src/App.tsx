@@ -1948,6 +1948,23 @@ export default function App() {
                       />
                     </div>
                   </div>
+
+                  <div>
+                    <label
+                      htmlFor="extraRvr"
+                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                    >
+                      Other runways RVR (opt.)
+                    </label>
+                    <input
+                      id="extraRvr"
+                      type="text"
+                      value={form.extraRvr ?? ''}
+                      onChange={(e) => updateForm({ extraRvr: e.target.value })}
+                      placeholder="R27L/1200, R09R/0800"
+                      className="w-full rounded-lg bg-slate-50 border border-slate-300 text-slate-900 px-3 py-2 text-xs font-mono uppercase focus:bg-white focus:border-amber-600"
+                    />
+                  </div>
                 </div>
 
                 {/* 4. Meteorological & Altimeter Parameters */}
