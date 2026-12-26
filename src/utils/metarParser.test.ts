@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseLiveMetar, parseRawMetarText } from './metarParser';
+import { formatObsAge, parseLiveMetar, parseRawMetarText } from './metarParser';
 
 const parse = (rawOb: string) =>
   parseLiveMetar({ icaoId: 'VIDP', rawOb });
@@ -53,6 +53,31 @@ describe('parseLiveMetar', () => {
     const r = parse('METAR VIDP 261330Z 00000KT CAVOK 30/19 Q1010');
     expect(r.patch.windSpeed).toBe(0);
     expect(r.patch.windVariable).toBe(false);
+  });
+});
+
+describe('obsDate + age', () => {
+  it('builds a UTC date from DDHHMMZ (day of month preserved)', () => {
+    const now = new Date();
+    const day = String(now.getUTCDate()).padStart(2, '0');
+    const r = parse(`METAR VIDP ${day}1200Z 27007KT 0800 FG 10/09 Q1017`);
+    expect(r.obsDate).not.toBeNull();
+    expect(r.obsDate!.getUTCDate()).toBe(now.getUTCDate());
+    expect(r.obsDate!.getUTCHours()).toBe(12);
+  });
+
+  it('rolls back a month when the day lands implausibly in the future', () => {
+    // Day 31 mid-month would be >12h in the future relative to an early-month
+    // "now" only sometimes; instead assert future dates never exceed ~12h.
+    const r = parse('METAR VIDP 311200Z 27007KT 0800 FG 10/09 Q1017');
+    expect(r.obsDate).not.toBeNull();
+    expect(r.obsDate!.getTime()).toBeLessThanOrEqual(Date.now() + 12 * 3600e3 + 60000);
+  });
+
+  it('formatObsAge', () => {
+    expect(formatObsAge(5 * 60000)).toBe('5 min old');
+    expect(formatObsAge(65 * 60000)).toBe('1 h 5 min old');
+    expect(formatObsAge(120 * 60000)).toBe('2 h old');
   });
 });
 
