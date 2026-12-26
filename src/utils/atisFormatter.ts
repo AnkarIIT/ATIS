@@ -353,6 +353,17 @@ export function validateAtisForm(form: AtisFormState): ValidationIssue[] {
   return issues;
 }
 
+/** Parse the free-text extra-RVR field ("R27L/1200, R09R/0800") into entries. */
+export function parseExtraRvr(raw: string | undefined): Array<{ runway: string; meters: string }> {
+  if (!raw?.trim()) return [];
+  const entries: Array<{ runway: string; meters: string }> = [];
+  for (const part of raw.toUpperCase().split(',')) {
+    const m = part.trim().match(/^R(\d{2}[LRC]?)\/(\d{3,4})$/);
+    if (m) entries.push({ runway: m[1], meters: m[2] });
+  }
+  return entries;
+}
+
 export function formatDatisText(form: AtisFormState, airport: Airport | undefined): string {
   if (!airport) return '';
 
@@ -415,6 +426,9 @@ export function formatDatisText(form: AtisFormState, airport: Airport | undefine
   datis += ` VIS ${visToken}`;
   if (rvrRaw) {
     datis += ` R${form.runway}/${rvrRaw.padStart(4, '0')}`;
+  }
+  for (const extra of parseExtraRvr(form.extraRvr)) {
+    datis += ` R${extra.runway}/${extra.meters.padStart(4, '0')}`;
   }
   if (wxClouds) datis += ` ${wxClouds}`;
   if (tempC !== '' || dewPt !== '') {
@@ -537,6 +551,9 @@ export function formatSpokenScript(form: AtisFormState, airport: Airport | undef
 
   if (rvrRaw) {
     spoken += `, runway visual range ${numberToWords(parseInt(rvrRaw, 10))} meters`;
+  }
+  for (const extra of parseExtraRvr(form.extraRvr)) {
+    spoken += `, runway ${runwayToSpoken(extra.runway)} runway visual range ${numberToWords(parseInt(extra.meters, 10))} meters`;
   }
 
   const wxSpoken = parseWxCloudsToSpoken(wxClouds);
