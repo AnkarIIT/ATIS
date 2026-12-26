@@ -27,6 +27,12 @@ describe('parseLiveMetar', () => {
     expect(r2.patch.rvrMeters).toBe('0550');
   });
 
+  it('collects multiple RVRs into extraRvr', () => {
+    const r = parse('METAR VIDP 261330Z 27007KT 0800 R29R/0550 R29L/P1200 R11R/M0800 FG 10/09 Q1017');
+    expect(r.patch.rvrMeters).toBe('0550');
+    expect(r.patch.extraRvr).toBe('R29L/1200, R11R/0800');
+  });
+
   it('converts MPS wind and A2992 altimeter to knots/hPa', () => {
     const r = parse('METAR EGLL 261330Z 27005MPS 9999 SCT020 12/08 A2992');
     expect(r.patch.windSpeed).toBe(10); // 5 m/s ≈ 10 kt
