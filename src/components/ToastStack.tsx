@@ -9,7 +9,7 @@ export function ToastStack({ toasts }: ToastStackProps) {
 
   return (
     <div
-      className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"
+      className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-[calc(100vw-2rem)]"
       aria-live="polite"
     >
       {toasts.map((toast) => {
