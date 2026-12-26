@@ -320,7 +320,8 @@ function parseTrendFromRaw(rawOb: string): AtisFormState['trend'] | null {
 
 /** Wind shear group, e.g. "WS R29LDG" / "WS ALL RWY" — surfaces in remarks. */
 function parseWindShearFromRaw(rawOb: string): string | null {
-  const m = rawOb.toUpperCase().match(/\bWS\s+(ALL\s+RWY|R\d{2}[LRC]?(?:LDG|TKOF)?(?:\s+R\d{2}[LRC]?(?:LDG|TKOF)?)?)/);
+  // Longest-first alternatives: "R29RLDG" = RWY 29R landing, "R29LDG" = RWY 29 landing.
+  const m = rawOb.toUpperCase().match(/\bWS\s+(ALL\s+RWY|R\d{2}(?:[LRC](?:LDG|TKOF)|LDG|TKOF)?(?:\s+R\d{2}(?:[LRC](?:LDG|TKOF)|LDG|TKOF)?)?)/);
   return m ? `WINDSHEAR ${m[1].trim()}` : null;
 }
 
