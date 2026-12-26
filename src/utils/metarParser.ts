@@ -26,6 +26,7 @@ export interface ParsedMetarResult {
   icao: string;
   rawOb: string;
   obsTimeHHMM: string | null;
+  obsDate: Date | null;
   stationName: string | null;
   isVariableWind: boolean;
   gustKt: number | null;
@@ -71,6 +72,42 @@ function parseObsTimeFromRaw(rawOb: string, obsTimeUnix?: number | null): string
     }
   }
   return null;
+}
+
+/** Full observation date (for staleness age) — METAR day-of-month + HHMM in UTC,
+ *  rolled back a month when that lands implausibly in the future. */
+function parseObsDateFromRaw(rawOb: string, obsTimeUnix?: number | null): Date | null {
+  if (typeof obsTimeUnix === 'number' && Number.isFinite(obsTimeUnix)) {
+    const dt = new Date(obsTimeUnix * 1000);
+    if (!Number.isNaN(dt.getTime())) return dt;
+  }
+  const now = new Date();
+  const full = rawOb.toUpperCase().match(/\b(\d{2})(\d{2})(\d{2})Z\b/);
+  if (full) {
+    const day = parseInt(full[1], 10);
+    const hh = parseInt(full[2], 10);
+    const mm = parseInt(full[3], 10);
+    let dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), day, hh, mm));
+    if (dt.getTime() - now.getTime() > 12 * 3600e3) {
+      dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, day, hh, mm));
+    }
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+  const short = rawOb.toUpperCase().match(/\b(\d{2})(\d{2})Z\b/);
+  if (short) {
+    let dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), parseInt(short[1], 10), parseInt(short[2], 10)));
+    if (dt.getTime() - now.getTime() > 12 * 3600e3) dt = new Date(dt.getTime() - 24 * 3600e3);
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+  return null;
+}
+
+export function formatObsAge(ageMs: number): string {
+  const mins = Math.max(0, Math.round(ageMs / 60000));
+  if (mins < 60) return `${mins} min old`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m === 0 ? `${h} h old` : `${h} h ${m} min old`;
 }
 
 function parseVisibilityKm(data: LiveMetarApiResponse): number | null {
@@ -346,6 +383,7 @@ export function parseLiveMetar(data: LiveMetarApiResponse): ParsedMetarResult {
     icao: data.icaoId.toUpperCase(),
     rawOb: data.rawOb.trim(),
     obsTimeHHMM,
+    obsDate: parseObsDateFromRaw(data.rawOb, data.obsTime),
     stationName: data.name ?? null,
     isVariableWind,
     gustKt,
