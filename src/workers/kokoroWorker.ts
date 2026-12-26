@@ -30,6 +30,10 @@ type WorkerRequest =
       text: string;
       voice: string;
       speed: number;
+      // When true, each finished sentence is also posted back immediately
+      // (type 'segment') so the caller can start playback before the full
+      // synthesis completes. The final 'result' is still posted as before.
+      streamSegments?: boolean;
     }
   | {
       id: number;
@@ -68,9 +72,14 @@ function encodeWavBuffer(samples: Float32Array, sampleRate: number): ArrayBuffer
   writeString(36, 'data');
   view.setUint32(40, dataByteLength, true);
 
+  // Peak-normalize instead of hard-clipping loud passages.
+  let peak = 0;
+  for (let i = 0; i < samples.length; i += 1) peak = Math.max(peak, Math.abs(samples[i]));
+  const scale = peak > 0.99 ? 0.99 / peak : 1;
+
   let offset = 44;
   for (let i = 0; i < samples.length; i += 1) {
-    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    const clamped = Math.max(-1, Math.min(1, samples[i] * scale));
     const int16 = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
     view.setInt16(offset, int16, true);
     offset += 2;
@@ -106,8 +115,26 @@ function concatWaveformsWithPause(chunks: Float32Array[], pauseSamples: number):
 // (scripts/download-kokoro.mjs) so no network is needed after first run.
 // shortcut: if the browser evicts the cache, seeding re-runs from the local
 // files; if those are missing (script not run), falls back to remote download.
+// Bump when the seeded file set changes. A missing/stale marker wipes the
+// kokoro caches and reseeds from local files — this self-heals profiles where
+// an interrupted first download left a truncated voice/model file in cache
+// (library treats cache presence as valid, producing garbled audio forever).
+const SEED_VERSION = '2';
+const SEED_MARKER_URL = '/atis-seed-version';
+
 async function seedLocalModelCaches(requestId: number): Promise<void> {
   if (typeof caches === 'undefined') return;
+
+  try {
+    const markerCache = await caches.open('kokoro-voices');
+    const marker = await markerCache.match(SEED_MARKER_URL);
+    if (!marker || (await marker.text()) !== SEED_VERSION) {
+      await caches.delete('transformers-cache');
+      await caches.delete('kokoro-voices');
+    }
+  } catch {
+    // Cache API unavailable/broken — fall through to best-effort seeding.
+  }
 
   const modelFiles = [
     'config.json',
@@ -157,6 +184,16 @@ async function seedLocalModelCaches(requestId: number): Promise<void> {
       }
     } catch {
       // Seeding is best-effort; the library's own remote fetch remains as fallback.
+    }
+  }
+
+  // Mark this cache generation as fully seeded (only reached when not cancelled).
+  if (!cancelledIds.has(requestId)) {
+    try {
+      const markerCache = await caches.open('kokoro-voices');
+      await markerCache.put(SEED_MARKER_URL, new Response(SEED_VERSION));
+    } catch {
+      // Marker is an optimization for self-healing; ignore failures.
     }
   }
 }
@@ -217,31 +254,15 @@ async function getOrLoadTts(requestId: number): Promise<KokoroTTS> {
       }
     };
 
-    // WebGPU (GPU) is several times faster than WASM where available.
-    // Note: no retry-on-failure — transformers.js caches its backend handler,
-    // so a failed WebGPU load poisons a later WASM retry in the same worker.
-    // Probe the adapter up front instead (also avoids software-rendered
-    // "GPUs" like SwiftShader, which are slower than threaded WASM).
-    const pickDevice = async (): Promise<'webgpu' | 'wasm'> => {
-      if (typeof navigator === 'undefined' || !('gpu' in navigator)) return 'wasm';
-      try {
-        const adapter = await navigator.gpu.requestAdapter();
-        if (!adapter) return 'wasm';
-        const info = adapter.info ?? ({} as GPUAdapterInfo);
-        const text = `${info.vendor ?? ''} ${info.architecture ?? ''} ${info.device ?? ''} ${info.description ?? ''}`.toLowerCase();
-        return /swiftshader|llvmpipe|software/.test(text) ? 'wasm' : 'webgpu';
-      } catch {
-        return 'wasm';
-      }
-    };
-
-    ttsPromise = pickDevice().then((device) =>
-      KokoroTTS.from_pretrained(MODEL_ID, {
-        dtype: 'q8',
-        device,
-        progress_callback: onLoadProgress,
-      })
-    )
+    // Always WASM (threaded; COOP/COEP headers enable SharedArrayBuffer).
+    // WebGPU was faster, but on some real-GPU setups it silently produced
+    // garbled, unintelligible audio with no load error to fall back on —
+    // correctness matters more than speed for RTF broadcast audio.
+    ttsPromise = KokoroTTS.from_pretrained(MODEL_ID, {
+      dtype: 'q8',
+      device: 'wasm',
+      progress_callback: onLoadProgress,
+    })
       .then((instance) => {
         loaded = true;
         return instance;
@@ -331,11 +352,24 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         return;
       }
       if (raw?.audio?.length) {
-        audioChunks.push(
+        const samples =
           raw.audio instanceof Float32Array
             ? raw.audio
-            : new Float32Array(raw.audio)
-        );
+            : new Float32Array(raw.audio);
+        audioChunks.push(samples);
+        if (msg.streamSegments) {
+          const segmentBuffer = encodeWavBuffer(samples, SAMPLE_RATE);
+          self.postMessage(
+            {
+              id: msg.id,
+              type: 'segment',
+              index: i,
+              total: segments.length,
+              wavBuffer: segmentBuffer,
+            },
+            { transfer: [segmentBuffer] }
+          );
+        }
       }
     }
 
