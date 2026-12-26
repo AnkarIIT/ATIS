@@ -17,7 +17,7 @@ import {
   measureWavDurationSec,
   triggerBlobDownload,
 } from '../utils/audioBatch';
-import { disposeKokoroWorker, synthesizeWithKokoro } from '../utils/kokoroTts';
+import { disposeKokoroWorker, ensureKokoroModel, synthesizeWithKokoro } from '../utils/kokoroTts';
 
 const VOICE_PREFS_KEY = 'atis_studio_voice_prefs_v3';
 const VALID_KOKORO_VOICES = new Set<string>(STUDIO_VOICES.map((v) => v.value));
@@ -71,7 +71,10 @@ interface UseBroadcastAudioOptions {
   pushToast: (message: string, tone?: ToastItem['tone']) => void;
 }
 
-export type ActiveAudioAction = 'play' | 'preview' | 'generate' | 'batch-zip' | 'batch-wav' | null;
+export type ActiveAudioAction = 'play' | 'preview' | 'generate' | 'batch-zip' | 'batch-wav' | 'model' | null;
+
+const MODEL_CONFIG_CACHE_KEY =
+  'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/config.json';
 
 export function useBroadcastAudio({
   datisText,
@@ -111,6 +114,8 @@ export function useBroadcastAudio({
   const [audioDuration, setAudioDuration] = useState<number>(0);
   const [audioCurrentTime, setAudioCurrentTime] = useState<number>(0);
   const [activeAction, setActiveAction] = useState<ActiveAudioAction>(null);
+  const [modelReady, setModelReady] = useState(false);
+  const modelBusyRef = useRef(false);
 
   const loopTimerRef = useRef<number | null>(null);
   const loopEnabledRef = useRef(loopEnabled);
@@ -170,6 +175,42 @@ export function useBroadcastAudio({
       audioRef.current.playbackRate = effectivePlaybackRate(lastBakedSpeedRef.current);
     }
   }, [rate, effectivePlaybackRate]);
+
+  // Voice model already seeded into the Cache API (offline-ready)?
+  useEffect(() => {
+    if (typeof caches === 'undefined') return;
+    void caches
+      .match(MODEL_CONFIG_CACHE_KEY)
+      .then((m) => { if (m) setModelReady(true); })
+      .catch(() => {});
+  }, []);
+
+  const ensureVoiceModel = useCallback(async () => {
+    if (modelBusyRef.current || modelReady) return;
+    modelBusyRef.current = true;
+    setAudioError(null);
+    setActiveAction('model');
+    setSpeechStatus('LOADING');
+    setSynthesisLabel('PREPARING OFFLINE VOICE MODEL...');
+    setSynthesisProgress(null);
+    try {
+      await ensureKokoroModel((update) => {
+        setSynthesisLabel(update.message);
+        setSynthesisProgress(update.progress);
+      });
+      setModelReady(true);
+      pushToast('Voice model ready — TTS works fully offline.', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to prepare the voice model.';
+      setAudioError(msg);
+      pushToast(msg, 'warning');
+    } finally {
+      modelBusyRef.current = false;
+      setSynthesisProgress(null);
+      setActiveAction((prev) => (prev === 'model' ? null : prev));
+      setSpeechStatus((prev) => (prev === 'LOADING' ? 'IDLE' : prev));
+    }
+  }, [modelReady, pushToast]);
 
   useEffect(() => {
     const cache = audioCacheRef.current;
@@ -505,6 +546,7 @@ export function useBroadcastAudio({
 
           const url = cacheAudioBlob(cacheKey, blob);
           setLastAudioUrl(url);
+          setModelReady(true);
           if (useStreaming) {
             streamState.fullUrl = url;
             streamState.complete = true;
@@ -761,6 +803,8 @@ export function useBroadcastAudio({
     synthesisProgress,
     audioError,
     hasGeneratedAudio: lastAudioUrl !== null,
+    modelReady,
+    ensureVoiceModel,
     audioDuration,
     audioCurrentTime,
     synthesizeAndPlay,
