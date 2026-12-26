@@ -174,19 +174,19 @@ export function PhoneticsView() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 text-xs font-semibold text-slate-600">
-                <th className="py-2.5 px-5">RWYCC</th>
-                <th className="py-2.5 px-5">Braking action</th>
-                <th className="py-2.5 px-5">Typical runway surface</th>
+                <th className="py-2.5 px-3 sm:px-5">RWYCC</th>
+                <th className="py-2.5 px-3 sm:px-5">Braking action</th>
+                <th className="py-2.5 px-3 sm:px-5">Typical runway surface</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-sm">
               {filteredRcr.map((rc) => (
                 <tr key={rc.val} className="hover:bg-slate-50 transition-colors">
-                  <td className="py-2.5 px-5 font-mono tabular-nums font-semibold text-amber-700">
+                  <td className="py-2.5 px-3 sm:px-5 font-mono tabular-nums font-semibold text-amber-700">
                     {rc.val}
                   </td>
-                  <td className="py-2.5 px-5 text-slate-900 font-medium">{rc.brakingAction}</td>
-                  <td className="py-2.5 px-5 text-slate-600">{rc.description}</td>
+                  <td className="py-2.5 px-3 sm:px-5 text-slate-900 font-medium">{rc.brakingAction}</td>
+                  <td className="py-2.5 px-3 sm:px-5 text-slate-600">{rc.description}</td>
                 </tr>
               ))}
             </tbody>
