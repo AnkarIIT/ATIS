@@ -8,6 +8,7 @@ import {
   numberToWords,
   parseWxCloudsToSpoken,
   runwayToSpoken,
+  suggestRwycc,
   validateAtisForm,
 } from './atisFormatter';
 
@@ -87,6 +88,19 @@ describe('helpers', () => {
     expect(parseWxCloudsToSpoken('SCT015 BKN025CB')).toContain('cumulonimbus');
     expect(parseWxCloudsToSpoken('CAVOK')).toContain('ceiling and visibility okay');
     expect(parseWxCloudsToSpoken('-RA')).toContain('light rain');
+  });
+});
+
+describe('suggestRwycc', () => {
+  it('maps contaminants per GRF table', () => {
+    expect(suggestRwycc('DRY', '')).toBe('6');
+    expect(suggestRwycc('WET', '')).toBe('5');
+    expect(suggestRwycc('FROST', '')).toBe('4');
+    expect(suggestRwycc('COMPACTED SNOW', '')).toBe('4');
+    expect(suggestRwycc('ICE', '')).toBe('1');
+    expect(suggestRwycc('STANDING WATER', '03')).toBe('3');
+    expect(suggestRwycc('STANDING WATER', '04')).toBe('2');
+    expect(suggestRwycc('SLUSH', '')).toBe('3');
   });
 });
 
