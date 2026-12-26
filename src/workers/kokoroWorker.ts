@@ -1,6 +1,13 @@
-import { KokoroTTS, TextSplitterStream } from 'kokoro-js';
+import { KokoroTTS, TextSplitterStream, env } from 'kokoro-js';
+
+// Serve the ONNX WASM runtime locally instead of the library's CDN default
+// (keeps synthesis offline, and lets the threaded build run multithreaded).
+env.wasmPaths = '/wasm/';
+import { STUDIO_VOICES } from '../data/aviationData';
 
 const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
+const REMOTE_BASE = `https://huggingface.co/${MODEL_ID}/resolve/main`;
+const LOCAL_BASE = `/models/${MODEL_ID}`;
 const SAMPLE_RATE = 24000;
 const SENTENCE_PAUSE_SAMPLES = Math.round(SAMPLE_RATE * 0.22);
 
@@ -93,64 +100,148 @@ function concatWaveformsWithPause(chunks: Float32Array[], pauseSamples: number):
   return output;
 }
 
+// Offline support: kokoro-js loads the model + voices from huggingface.co
+// URLs, but checks the Cache API first (caches "transformers-cache" /
+// "kokoro-voices"). Seed those caches from the locally bundled model files
+// (scripts/download-kokoro.mjs) so no network is needed after first run.
+// shortcut: if the browser evicts the cache, seeding re-runs from the local
+// files; if those are missing (script not run), falls back to remote download.
+async function seedLocalModelCaches(requestId: number): Promise<void> {
+  if (typeof caches === 'undefined') return;
+
+  const modelFiles = [
+    'config.json',
+    'tokenizer.json',
+    'tokenizer_config.json',
+    'onnx/model_quantized.onnx', // dtype "q8" below
+  ];
+  const jobs: Array<{ cache: string; file: string; fallbackBody?: string }> = [
+    ...modelFiles.map((file) => ({ cache: 'transformers-cache', file })),
+    // Optional files the library probes for; an empty JSON avoids a network
+    // request (which would throw instead of 404 when offline).
+    { cache: 'transformers-cache', file: 'generation_config.json', fallbackBody: '{}' },
+    { cache: 'transformers-cache', file: 'special_tokens_map.json', fallbackBody: '{}' },
+    ...STUDIO_VOICES.map((v) => ({ cache: 'kokoro-voices', file: `voices/${v.value}.bin` })),
+  ];
+
+  const opened = new Map<string, Cache>();
+  for (let i = 0; i < jobs.length; i += 1) {
+    if (cancelledIds.has(requestId)) return;
+    const job = jobs[i];
+    try {
+      let cache = opened.get(job.cache);
+      if (!cache) {
+        cache = await caches.open(job.cache);
+        opened.set(job.cache, cache);
+      }
+      const remoteUrl = `${REMOTE_BASE}/${job.file}`;
+      if (await cache.match(remoteUrl)) continue;
+
+      const localRes = await fetch(`${LOCAL_BASE}/${job.file}`);
+      const body: string | Blob | null = localRes.ok
+        ? await localRes.blob()
+        : job.fallbackBody ?? null;
+      if (!body) continue; // local file missing — library will fetch remote
+      await cache.put(
+        remoteUrl,
+        new Response(body, { headers: { 'Content-Type': 'application/octet-stream' } })
+      );
+      if (!cancelledIds.has(requestId)) {
+        self.postMessage({
+          id: requestId,
+          type: 'progress',
+          phase: 'downloading',
+          progress: Math.round(((i + 1) / jobs.length) * 100),
+          message: `LOADING LOCAL VOICE MODEL · ${job.file}`,
+        });
+      }
+    } catch {
+      // Seeding is best-effort; the library's own remote fetch remains as fallback.
+    }
+  }
+}
+
 async function getOrLoadTts(requestId: number): Promise<KokoroTTS> {
   if (!ttsPromise) {
+    await seedLocalModelCaches(requestId);
     const fileTotals = new Map<string, { loaded: number; total: number }>();
     let lastPercent = -1;
 
-    ttsPromise = KokoroTTS.from_pretrained(MODEL_ID, {
-      dtype: 'q8',
-      device: 'wasm',
-      progress_callback: (evt: unknown) => {
-        const info = evt as LoadProgressEvent;
-        if (!info || loaded) return;
+    const onLoadProgress = (evt: unknown) => {
+      const info = evt as LoadProgressEvent;
+      if (!info || loaded) return;
 
-        if (info.status === 'progress' && info.file) {
-          const total = typeof info.total === 'number' && info.total > 0 ? info.total : 0;
-          const loadedBytes = typeof info.loaded === 'number' ? info.loaded : 0;
-          if (total > 0) {
-            fileTotals.set(info.file, { loaded: loadedBytes, total });
-          }
+      if (info.status === 'progress' && info.file) {
+        const total = typeof info.total === 'number' && info.total > 0 ? info.total : 0;
+        const loadedBytes = typeof info.loaded === 'number' ? info.loaded : 0;
+        if (total > 0) {
+          fileTotals.set(info.file, { loaded: loadedBytes, total });
+        }
 
-          let sumLoaded = 0;
-          let sumTotal = 0;
-          fileTotals.forEach((entry) => {
-            sumLoaded += entry.loaded;
-            sumTotal += entry.total;
-          });
+        let sumLoaded = 0;
+        let sumTotal = 0;
+        fileTotals.forEach((entry) => {
+          sumLoaded += entry.loaded;
+          sumTotal += entry.total;
+        });
 
-          const pct =
-            sumTotal > 0
-              ? Math.min(99, Math.round((sumLoaded / sumTotal) * 100))
-              : typeof info.progress === 'number'
-              ? Math.min(99, Math.round(info.progress))
-              : 0;
+        const pct =
+          sumTotal > 0
+            ? Math.min(99, Math.round((sumLoaded / sumTotal) * 100))
+            : typeof info.progress === 'number'
+            ? Math.min(99, Math.round(info.progress))
+            : 0;
 
-          if (pct !== lastPercent) {
-            lastPercent = pct;
-            if (!cancelledIds.has(requestId)) {
-              self.postMessage({
-                id: requestId,
-                type: 'progress',
-                phase: 'downloading',
-                progress: pct,
-                message: `DOWNLOADING VOICE MODEL · ${pct}%`,
-              });
-            }
-          }
-        } else if (info.status === 'ready') {
+        if (pct !== lastPercent) {
+          lastPercent = pct;
           if (!cancelledIds.has(requestId)) {
             self.postMessage({
               id: requestId,
               type: 'progress',
-              phase: 'ready',
-              progress: 100,
-              message: 'VOICE MODEL READY',
+              phase: 'downloading',
+              progress: pct,
+              message: `DOWNLOADING VOICE MODEL · ${pct}%`,
             });
           }
         }
-      },
-    })
+      } else if (info.status === 'ready') {
+        if (!cancelledIds.has(requestId)) {
+          self.postMessage({
+            id: requestId,
+            type: 'progress',
+            phase: 'ready',
+            progress: 100,
+            message: 'VOICE MODEL READY',
+          });
+        }
+      }
+    };
+
+    // WebGPU (GPU) is several times faster than WASM where available.
+    // Note: no retry-on-failure — transformers.js caches its backend handler,
+    // so a failed WebGPU load poisons a later WASM retry in the same worker.
+    // Probe the adapter up front instead (also avoids software-rendered
+    // "GPUs" like SwiftShader, which are slower than threaded WASM).
+    const pickDevice = async (): Promise<'webgpu' | 'wasm'> => {
+      if (typeof navigator === 'undefined' || !('gpu' in navigator)) return 'wasm';
+      try {
+        const adapter = await navigator.gpu.requestAdapter();
+        if (!adapter) return 'wasm';
+        const info = adapter.info ?? ({} as GPUAdapterInfo);
+        const text = `${info.vendor ?? ''} ${info.architecture ?? ''} ${info.device ?? ''} ${info.description ?? ''}`.toLowerCase();
+        return /swiftshader|llvmpipe|software/.test(text) ? 'wasm' : 'webgpu';
+      } catch {
+        return 'wasm';
+      }
+    };
+
+    ttsPromise = pickDevice().then((device) =>
+      KokoroTTS.from_pretrained(MODEL_ID, {
+        dtype: 'q8',
+        device,
+        progress_callback: onLoadProgress,
+      })
+    )
       .then((instance) => {
         loaded = true;
         return instance;
